@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16332d">
+<title>社区管理 · 网页版</title>
+<style>
+:root{
+  --bg:#f4f8f0; --card:#fff; --ink:#1d2b26; --muted:#6b7d76;
+  --brand:#16332d; --accent:#c46a12; --line:#e2e8e4;
+  --ok:#2E7D32; --warn:#c46a12; --err:#b3261e;
+  --r:14px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:var(--bg); color:var(--ink);
+  padding-bottom:env(safe-area-inset-bottom);
+}
+header{
+  position:sticky; top:0; z-index:20;
+  background:var(--brand); color:#fff;
+  padding:14px 18px; padding-top:calc(14px + env(safe-area-inset-top));
+  display:flex; align-items:center; gap:10px;
+}
+header .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
+header .t{font-size:17px;font-weight:600;letter-spacing:.02em;flex:1}
+header .s{font-size:12px;opacity:.7}
+main{max-width:880px;margin:0 auto;padding:16px 14px 90px}
+
+.card{background:var(--card);border-radius:var(--r);padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:14px}
+
+label.f{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+input[type=text],input[type=password],textarea,select{
+  width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
+  font:inherit;color:var(--ink);background:#fbfdfb;outline:none;
+}
+input:focus,textarea:focus{border-color:var(--accent)}
+textarea{min-height:90px;resize:vertical}
+.row{display:grid;gap:12px;grid-template-columns:1fr}
+@media(min-width:620px){.row.two{grid-template-columns:1fr 1fr}}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:11px 18px;border-radius:10px;border:1px solid transparent;
+  font:inherit;font-weight:500;cursor:pointer;background:var(--accent);color:#fff;
+  transition:filter .15s;
+}
+.btn:hover{filter:brightness(1.06)}
+.btn.ghost{background:transparent;color:var(--brand);border-color:var(--line)}
+.btn.sm{padding:7px 12px;font-size:14px;border-radius:8px}
+.btn.danger{background:#fdecea;color:var(--err);border-color:#f5c6c2}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+
+nav.tabs{display:flex;gap:6px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{
+  flex:none;padding:9px 16px;border-radius:999px;border:1px solid var(--line);
+  background:#fff;color:var(--muted);font:inherit;font-size:14px;cursor:pointer;
+}
+nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+
+.stats{display:grid;gap:10px;grid-template-columns:repeat(2,1fr)}
+@media(min-width:620px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.stat b{display:block;font-size:26px;line-height:1.1;font-weight:600}
+.stat span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+
+.item{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;background:#fff}
+.item h3{margin:0 0 6px;font-size:16px;font-weight:600}
+.item p{margin:0 0 8px;color:var(--muted);font-size:14px;white-space:pre-wrap;word-break:break-word}
+.item .meta{font-size:12px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.item .ops{display:flex;gap:8px;flex-wrap:wrap}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;background:#eef3f0;color:var(--muted)}
+.tag.orange{background:#fdf0e2;color:var(--accent)}
+.tag.green{background:#e8f5e9;color:var(--ok)}
+
+.empty{text-align:center;color:var(--muted);padding:40px 16px;font-size:14px}
+.toast{
+  position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
+  background:rgba(22,51,45,.94);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;
+  opacity:0;pointer-events:none;transition:all .25s;z-index:99;max-width:86vw;
+}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:none}
+.mask.on{display:block}
+.sheet{
+  position:fixed;left:0;right:0;bottom:0;z-index:60;background:#fff;
+  border-radius:18px 18px 0 0;padding:20px 18px calc(24px + env(safe-area-inset-bottom));
+  max-height:88vh;overflow-y:auto;transform:translateY(100%);transition:transform .25s;
+}
+@media(min-width:620px){
+  .sheet{left:50%;right:auto;bottom:auto;top:50%;width:560px;border-radius:16px;
+    transform:translate(-50%,-46%) scale(.96);opacity:0;transition:all .2s}
+  .sheet.on{transform:translate(-50%,-50%) scale(1);opacity:1}
+}
+.sheet.on{transform:translateY(0)}
+.sheet h2{margin:0 0 16px;font-size:18px}
+.sheet .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.hint{font-size:12px;color:var(--muted);margin-top:8px}
+.modebar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:12px}
+</style>
+</head>
+<body>
+
+<header>
+  <span class="dot"></span>
+  <span class="t">社区管理 · 网页版</span>
+  <span class="s" id="hStatus">未登录</span>
+</header>
+
+<main>
+  <!-- 登录 -->
+  <section id="viewLogin">
+    <div class="card" style="max-width:420px;margin:40px auto">
+      <h2 style="margin:0 0 6px;font-size:20px">进入管理后台</h2>
+      <p style="margin:0 0 18px;color:var(--muted);font-size:14px">输入社区密钥。密钥由创建社区时生成。</p>
+      <label class="f">社区密钥</label>
+      <input id="pw" type="password" placeholder="8 位字母数字" autocomplete="off">
+      <div class="hint" id="loginHint"></div>
+      <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">进入后台</button></div>
+    </div>
+  </section>
+
+  <!-- 主界面 -->
+  <section id="viewApp" hidden>
+    <div class="modebar">
+      <span>数据模式：<b id="modeLabel">本地</b></span>
+      <button class="btn ghost sm" id="btnToggleMode">切换</button>
+    </div>
+
+    <div class="stats" id="stats"></div>
+
+    <nav class="tabs" id="tabs">
+      <button data-tab="posts" class="on">社区内容</button>
+      <button data-tab="tasks">通知任务</button>
+      <button data-tab="places">社区地图</button>
+      <button data-tab="feedbacks">居民反馈</button>
+    </nav>
+
+    <div id="panel"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+<div class="mask" id="mask"></div>
+<div class="sheet" id="sheet"></div>
+
+<script>
+(function(){
+'use strict';
+
+/* ---------- 配置 ---------- */
+var CFG = {
+  pass: 'linyi123',                 // 与问卷系统同一套口令
+  cloudApi: '',                      // 云函数 HTTP 网关，留空则只用本地
+  storageKey: 'aw_db_v1'
+};
+
+/* ---------- 工具 ---------- */
+function $(s, r){ return (r||document).querySelector(s); }
+function $$(s, r){ return Array.prototype.slice.call((r||document).querySelectorAll(s)); }
+function uid(p){ return (p||'id') + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2,7); }
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function toast(msg){
+  var t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(t._tm);
+  t._tm = setTimeout(function(){ t.classList.remove('on'); }, 2000);
+}
+function nowStr(){
+  var d = new Date();
+  function p(n){ return n<10 ? '0'+n : ''+n; }
+  return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) +
+         ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+/* ---------- 数据层 ---------- */
+var DB = null;
+var MODE = 'local';
+
+var SEED = {
+  community: { id:'c_donghu', name:'东湖社区', intro:'三十年的老邻居，和正在长大的孩子' },
+  posts: [
+    { id:'p1', title:'东湖社区三十年：从砖瓦房到六层楼', content:'1993 年，这里还是一片菜地边的砖瓦房，一共 4 栋，住着 68 户人家。2001 年第一次房改，家家户户砌了院墙；2012 年整体改造，4 栋并成 6 栋六层楼。', author:'社区管理员', pinned:true, createdAt:'2026-12-13 21:40' },
+    { id:'p2', title:'老照片征集：你家的第一张全家福', content:'想给社区做一面照片墙。有老照片的邻居，拍下来发到社区微信群，我们统一冲印装框。', author:'社区管理员', pinned:false, createdAt:'2026-12-12 10:12' },
+    { id:'p3', title:'夏夜露天电影，第七年', content:'每年七月，中心广场支起幕布。今年放的是《庐山恋》，来了两百多人。', author:'社区管理员', pinned:false, createdAt:'2026-12-11 19:30' },
+    { id:'p4', title:'社区里的手艺人：修鞋的张师傅', content:'张师傅在 3 号楼东侧摆摊 26 年，修一双鞋五块钱，很多老邻居的孩子都是他看着长大的。', author:'社区管理员', pinned:false, createdAt:'2026-12-09 16:05' }
+  ],
+  tasks: [
+    { id:'t1', type:'通知', title:'本周六上午停水检修通知', content:'因二次供水泵房设备更换，11 月 14 日（周六）8:00—12:00 全小区停水。请提前储水。', deadline:'', createdAt:'2026-12-13 18:00' },
+    { id:'t2', type:'问卷', title:'2026 年社区服务满意度问卷', content:'这份问卷大概需要 3 分钟。结果只用于改进社区服务，不记名统计。', deadline:'2026-11-30', createdAt:'2026-12-12 09:20' },
+    { id:'t3', type:'任务', title:'冬季楼道杂物清理', content:'本周内请各位住户清理自家门口及楼道堆放的杂物。周三、周四两天社区会集中清运。', deadline:'2026-11-20', createdAt:'2026-12-11 14:00' }
+  ],
+  places: [
+    { id:'pl1', name:'社区服务中心', desc:'1 号楼东侧', category:'办事', lat:30.5728, lng:114.3612 },
+    { id:'pl2', name:'中心广场', desc:'小区中部', category:'活动', lat:30.5735, lng:114.3605 },
+    { id:'pl3', name:'社区食堂', desc:'3 号楼一层', category:'餐饮', lat:30.5721, lng:114.3621 },
+    { id:'pl4', name:'健身区', desc:'5 号楼南侧', category:'运动', lat:30.5741, lng:114.3598 },
+    { id:'pl5', name:'老年活动室', desc:'2 号楼一层', category:'活动', lat:30.5726, lng:114.3618 },
+    { id:'pl6', name:'快递驿站', desc:'6 号楼西侧', category:'生活', lat:30.5730, lng:114.3625 }
+  ],
+  feedbacks: [
+    { id:'f1', type:'建议', content:'中心广场晚上广场舞音响声音有点大，家里小孩写作业受影响，能不能 21:00 以后调小一点？', author:'匿名居民', status:'pending', reply:'', repliedAt:'', createdAt:'2026-12-12 20:15' },
+    { id:'f2', type:'报修', content:'4 号楼 2 单元的楼道灯坏了三盏，晚上上下楼看不见。', author:'李阿姨', status:'closed', reply:'已更换，10 月 26 日修好。以后这类问题也可以直接打物业值班电话。', repliedAt:'2026-12-04', createdAt:'2026-12-03 18:40' }
+  ]
+};
+
+function loadDB(){
+  try{
+    var raw = localStorage.getItem(CFG.storageKey);
+    if(raw){ DB = JSON.parse(raw); return; }
+  }catch(e){}
+  DB = JSON.parse(JSON.stringify(SEED));
+  saveDB();
+}
+function saveDB(){
+  try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('本地保存失败，可能空间已满'); }
+}
+function resetSeed(){
+  DB = JSON.parse(JSON.stringify(SEED));
+  saveDB();
+}
+
+/* ---------- 视图 ---------- */
+var TAB = 'posts';
+
+function renderStats(){
+  var d = DB;
+  var pending = d.feedbacks.filter(function(f){ return f.status === 'pending'; }).length;
+  $('#stats').innerHTML =
+    stat(d.posts.length, '社区内容') +
+    stat(d.tasks.length, '通知任务') +
+    stat(d.places.length, '社区地图') +
+    stat(pending, '待处理反馈');
+}
+function stat(n, label){
+  return '<div class="stat"><b>' + n + '</b><span>' + esc(label) + '</span></div>';
+}
+
+function render(){
+  renderStats();
+  var box = $('#panel');
+  if(TAB === 'posts')       box.innerHTML = listPosts();
+  else if(TAB === 'tasks')  box.innerHTML = listTasks();
+  else if(TAB === 'places') box.innerHTML = listPlaces();
+  else                      box.innerHTML = listFeedbacks();
+}
+
+function head(title, addLabel, addAct){
+  return '<div style="display:flex;align-items:center;margin:2px 0 12px">' +
+    '<h2 style="margin:0;font-size:17px;flex:1">' + esc(title) + '</h2>' +
+    '<button class="btn sm" data-act="' + addAct + '">' + esc(addLabel) + '</button></div>';
+}
+
+function listPosts(){
+  var h = head('社区内容', '+ 发内容', 'post-add');
+  if(!DB.posts.length) return h + '<div class="empty">还没有内容，点右上角发一条</div>';
+  h += DB.posts.slice().sort(function(a,b){ return (b.pinned?1:0)-(a.pinned?1:0); }).map(function(p){
+    return '<div class="item">' +
+      '<div class="meta">' +
+        (p.pinned ? '<span class="tag orange">置顶</span>' : '') +
+        '<span>' + esc(p.createdAt||'') + '</span>' +
+      '</div>' +
+      '<h3>' + esc(p.title) + '</h3>' +
+      '<p>' + esc((p.content||'').slice(0,120)) + ((p.content||'').length>120?'…':'') + '</p>' +
+      '<div class="ops">' +
+        '<button class="btn ghost sm" data-act="post-edit" data-id="' + p.id + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="post-del" data-id="' + p.id + '">删除</button>' +
+      '</div></div>';
+  }).join('');
+  return h;
+}
+
+function listTasks(){
+  var h = head('通知任务', '+ 发通知', 'task-add');
+  if(!DB.tasks.length) return h + '<div class="empty">还没有通知</div>';
+  h += DB.tasks.map(function(t){
+    return '<div class="item">' +
+      '<div class="meta"><span class="tag">' + esc(t.type||'通知') + '</span>' +
+        (t.deadline ? '<span>截止 ' + esc(t.deadline) + '</span>' : '') +
+        '<span>' + esc(t.createdAt||'') + '</span></div>' +
+      '<h3>' + esc(t.title) + '</h3>' +
+      '<p>' + esc((t.content||'').slice(0,120)) + '</p>' +
+      '<div class="ops">' +
+        '<button class="btn ghost sm" data-act="task-edit" data-id="' + t.id + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="task-del" data-id="' + t.id + '">删除</button>' +
+      '</div></div>';
+  }).join('');
+  return h;
+}
+
+function listPlaces(){
+  var h = head('社区地图', '+ 加点位', 'place-add');
+  if(!DB.places.length) return h + '<div class="empty">还没有点位</div>';
+  h += DB.places.map(function(pl){
+    return '<div class="item">' +
+      '<div class="meta"><span class="tag green">' + esc(pl.category||'其他') + '</span>' +
+        '<span>' + Number(pl.lat).toFixed(4) + ', ' + Number(pl.lng).toFixed(4) + '</span></div>' +
+      '<h3>' + esc(pl.name) + '</h3>' +
+      '<p>' + esc(pl.desc||'') + '</p>' +
+      '<div class="ops">' +
+        '<button class="btn ghost sm" data-act="place-edit" data-id="' + pl.id + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="place-del" data-id="' + pl.id + '">删除</button>' +
+      '</div></div>';
+  }).join('');
+  return h;
+}
+
+function listFeedbacks(){
+  var h = head('居民反馈', '', '');
+  var pend = DB.feedbacks.filter(function(f){ return f.status === 'pending'; });
+  var done = DB.feedbacks.filter(function(f){ return f.status !== 'pending'; });
+  if(!DB.feedbacks.length) return h + '<div class="empty">还没有反馈</div>';
+  h += pend.map(function(f){ return fbItem(f, true); }).join('');
+  h += done.map(function(f){ return fbItem(f, false); }).join('');
+  return h;
+}
+
+function fbItem(f, isPending){
+  return '<div class="item">' +
+    '<div class="meta">' +
+      '<span class="tag ' + (isPending?'orange':'green') + '">' + (isPending?'待处理':'已办结') + '</span>' +
+      '<span class="tag">' + esc(f.type||'反馈') + '</span>' +
+      '<span>' + esc(f.createdAt||'') + '</span>' +
+    '</div>' +
+    '<p>' + esc(f.content) + '</p>' +
+    '<div class="meta">' + esc(f.author||'匿名') + '</div>' +
+    (f.reply ? '<div style="background:#f4f8f0;border-left:3px solid var(--accent);padding:10px 12px;border-radius:8px;margin:8px 0"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">社区回复 ' + esc(f.repliedAt||'') + '</div>' + esc(f.reply) + '</div>' : '') +
+    '<div class="ops">' +
+      '<button class="btn ghost sm" data-act="fb-reply" data-id="' + f.id + '">' + (f.reply?'改回复':'回复') + '</button>' +
+      (isPending ? '<button class="btn sm" data-act="fb-close" data-id="' + f.id + '">标记办结</button>' : '') +
+    '</div></div>';
+}
+
+/* ---------- 弹层 ---------- */
+function openSheet(html){
+  var s = $('#sheet');
+  s.innerHTML = html;
+  $('#mask').classList.add('on');
+  s.classList.add('on');
+}
+function closeSheet(){
+  $('#mask').classList.remove('on');
+  $('#sheet').classList.remove('on');
+}
+
+function sheetWrap(title, fieldsHtml, onOk){
+  openSheet(
+    '<h2>' + esc(title) + '</h2>' + fieldsHtml +
+    '<div class="foot">' +
+      '<button class="btn ghost" data-act="sheet-cancel">取消</button>' +
+      '<button class="btn" data-act="sheet-ok">保存</button>' +
+    '</div>'
+  );
+  window._sheetOk = onOk;
+}
+
+/* ---------- 表单 ---------- */
+function formPost(p){
+  p = p || {};
+  return '<label class="f">标题</label><input id="f_title" type="text" value="' + esc(p.title||'') + '" placeholder="比如：社区三十年，从一片滩涂说起">' +
+    '<div style="height:12px"></div>' +
+    '<label class="f">正文</label><textarea id="f_content" placeholder="讲讲这段社区的记忆、人物或变化…">' + esc(p.content||'') + '</textarea>' +
+    '<div style="height:12px"></div>' +
+    '<label class="f"><input type="checkbox" id="f_pinned" ' + (p.pinned?'checked':'') + ' style="width:auto;margin-right:6px"> 设为置顶</label>';
+}
+function formTask(t){
+  t = t || {};
+  return '<label class="f">类型</label>' +
+    '<select id="f_type">' +
+      ['通知','任务','问卷'].map(function(x){ return '<option' + (t.type===x?' selected':'') + '>' + x + '</option>'; }).join('') +
+    '</select><div style="height:12px"></div>' +
+    '<label class="f">标题</label><input id="f_title" type="text" value="' + esc(t.title||'') + '" placeholder="比如：本周六上午停水检修通知">' +
+    '<div style="height:12px"></div>' +
+    '<label class="f">正文</label><textarea id="f_content" placeholder="写清楚时间、范围、要居民做什么">' + esc(t.content||'') + '</textarea>' +
+    '<div style="height:12px"></div>' +
+    '<label class="f">截止日期（可空）</label><input id="f_deadline" type="text" value="' + esc(t.deadline||'') + '" placeholder="2026-12-31">';
+}
+function formPlace(pl){
+  pl = pl || {};
+  return '<label class="f">名称</label><input id="f_name" type="text" value="' + esc(pl.name||'') + '" placeholder="比如：社区食堂">' +
+    '<div style="height:12px"></div>' +
+    '<label class="f">分类</label>' +
+    '<select id="f_category">' +
+      ['办事','活动','餐饮','运动','生活','其他'].map(function(x){ return '<option' + (pl.category===x?' selected':'') + '>' + x + '</option>'; }).join('') +
+    '</select><div style="height:12px"></div>' +
+    '<label class="f">位置说明</label><input id="f_desc" type="text" value="' + esc(pl.desc||'') + '" placeholder="比如：3 号楼一层">' +
+    '<div style="height:12px"></div>' +
+    '<div class="row two">' +
+      '<div><label class="f">纬度</label><input id="f_lat" type="text" value="' + (pl.lat||30.5728) + '"></div>' +
+      '<div><label class="f">经度</label><input id="f_lng" type="text" value="' + (pl.lng||114.3612) + '"></div>' +
+    '</div>';
+}
+
+/* ---------- 事件 ---------- */
+document.addEventListener('click', function(e){
+  var el = e.target.closest('[data-act]');
+  if(!el) return;
+  var act = el.getAttribute('data-act');
+  var id  = el.getAttribute('data-id');
+
+  if(act === 'sheet-cancel'){ closeSheet(); return; }
+  if(act === 'sheet-ok'){
+    if(window._sheetOk){ window._sheetOk(); }
+    return;
+  }
+
+  if(act === 'post-add'){
+    sheetWrap('发一条内容', formPost(), function(){
+      var t = $('#f_title').value.trim();
+      var c = $('#f_content').value.trim();
+      if(!t){ toast('标题不能为空'); return; }
+      DB.posts.unshift({ id:uid('p'), title:t, content:c, author:'社区管理员',
+        pinned: $('#f_pinned').checked, createdAt: nowStr() });
+      saveDB(); closeSheet(); render(); toast('已发布');
+    });
+  }
+  if(act === 'post-edit'){
+    var p = DB.posts.find(function(x){ return x.id === id; });
+    if(!p) return;
+    sheetWrap('编辑内容', formPost(p), function(){
+      p.title = $('#f_title').value.trim();
+      p.content = $('#f_content').value.trim();
+      p.pinned = $('#f_pinned').checked;
+      if(!p.title){ toast('标题不能为空'); return; }
+      saveDB(); closeSheet(); render(); toast('已保存');
+    });
+  }
+  if(act === 'post-del'){
+    if(!confirm('确定删除这条内容？')) return;
+    DB.posts = DB.posts.filter(function(x){ return x.id !== id; });
+    saveDB(); render(); toast('已删除');
+  }
+
+  if(act === 'task-add'){
+    sheetWrap('发一条通知', formTask(), function(){
+      var t = $('#f_title').value.trim();
+      if(!t){ toast('标题不能为空'); return; }
+      DB.tasks.unshift({ id:uid('t'), type:$('#f_type').value, title:t,
+        content:$('#f_content').value.trim(), deadline:$('#f_deadline').value.trim(),
+        createdAt: nowStr() });
+      saveDB(); closeSheet(); render(); toast('已发布');
+    });
+  }
+  if(act === 'task-edit'){
+    var tk = DB.tasks.find(function(x){ return x.id === id; });
+    if(!tk) return;
+    sheetWrap('编辑通知', formTask(tk), function(){
+      tk.type = $('#f_type').value;
+      tk.title = $('#f_title').value.trim();
+      tk.content = $('#f_content').value.trim();
+      tk.deadline = $('#f_deadline').value.trim();
+      if(!tk.title){ toast('标题不能为空'); return; }
+      saveDB(); closeSheet(); render(); toast('已保存');
+    });
+  }
+  if(act === 'task-del'){
+    if(!confirm('确定删除这条通知？')) return;
+    DB.tasks = DB.tasks.filter(function(x){ return x.id !== id; });
+    saveDB(); render(); toast('已删除');
+  }
+
+  if(act === 'place-add'){
+    sheetWrap('新增点位', formPlace(), function(){
+      var n = $('#f_name').value.trim();
+      if(!n){ toast('名称不能为空'); return; }
+      DB.places.push({ id:uid('pl'), name:n, category:$('#f_category').value,
+        desc:$('#f_desc').value.trim(),
+        lat:parseFloat($('#f_lat').value)||30.5728,
+        lng:parseFloat($('#f_lng').value)||114.3612 });
+      saveDB(); closeSheet(); render(); toast('已添加');
+    });
+  }
+  if(act === 'place-edit'){
+    var pl = DB.places.find(function(x){ return x.id === id; });
+    if(!pl) return;
+    sheetWrap('编辑点位', formPlace(pl), function(){
+      pl.name = $('#f_name').value.trim();
+      pl.category = $('#f_category').value;
+      pl.desc = $('#f_desc').value.trim();
+      pl.lat = parseFloat($('#f_lat').value)||pl.lat;
+      pl.lng = parseFloat($('#f_lng').value)||pl.lng;
+      if(!pl.name){ toast('名称不能为空'); return; }
+      saveDB(); closeSheet(); render(); toast('已保存');
+    });
+  }
+  if(act === 'place-del'){
+    if(!confirm('确定删除这个点位？')) return;
+    DB.places = DB.places.filter(function(x){ return x.id !== id; });
+    saveDB(); render(); toast('已删除');
+  }
+
+  if(act === 'fb-reply'){
+    var fb = DB.feedbacks.find(function(x){ return x.id === id; });
+    if(!fb) return;
+    sheetWrap('回复居民', '<label class="f">回复内容</label><textarea id="f_reply" placeholder="说明处理结果，或解释为什么这样处理">' + esc(fb.reply||'') + '</textarea>', function(){
+      fb.reply = $('#f_reply').value.trim();
+      fb.repliedAt = nowStr().slice(0,10);
+      if(!fb.reply){ toast('回复不能为空'); return; }
+      if(fb.status === 'pending') fb.status = 'replied';
+      saveDB(); closeSheet(); render(); toast('已回复');
+    });
+  }
+  if(act === 'fb-close'){
+    var fc = DB.feedbacks.find(function(x){ return x.id === id; });
+    if(!fc) return;
+    fc.status = 'closed';
+    fc.repliedAt = fc.repliedAt || nowStr().slice(0,10);
+    saveDB(); render(); toast('已标记办结');
+  }
+});
+
+$('#mask').addEventListener('click', closeSheet);
+
+$('#tabs').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-tab]');
+  if(!b) return;
+  TAB = b.getAttribute('data-tab');
+  $$('#tabs button').forEach(function(x){ x.classList.toggle('on', x === b); });
+  render();
+});
+
+/* ---------- 登录 ---------- */
+$('#btnLogin').addEventListener('click', function(){
+  var v = $('#pw').value.trim();
+  if(!v){ $('#loginHint').textContent = '请输入密钥'; return; }
+  if(v !== CFG.pass){
+    $('#loginHint').textContent = '密钥不对，请核对';
+    return;
+  }
+  sessionStorage.setItem('aw_auth', '1');
+  enterApp();
+});
+$('#pw').addEventListener('keydown', function(e){
+  if(e.key === 'Enter') $('#btnLogin').click();
+});
+
+function enterApp(){
+  $('#viewLogin').hidden = true;
+  $('#viewApp').hidden = false;
+  $('#hStatus').textContent = '已登录 · ' + (DB.community && DB.community.name || '');
+  render();
+}
+
+/* ---------- 启动 ---------- */
+loadDB();
+if(!DB.community) DB.community = SEED.community;
+$('#modeLabel').textContent = '本地（浏览器存储）';
+if(sessionStorage.getItem('aw_auth') === '1') enterApp();
+
+window.__admin = { DB: function(){ return DB; }, resetSeed: resetSeed, saveDB: saveDB };
+
+})();
+</script>
+</body>
+</html>
