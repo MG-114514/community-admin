@@ -1,5 +1,5 @@
 {
-    "updatedAt":  "2026-12-14T05:23:31.835Z",
+    "updatedAt":  "2026-12-14T13:10:12+08:00",
     "communities":  [
                         {
                             "_id":  "c_donghu",
@@ -19,28 +19,38 @@
                         },
                         {
                             "_id":  "c_gzxx",
-                            "id":  "c_gzxx",
                             "name":  "广州现代信息学院社区",
                             "address":  "广东省广州市白云区太和镇",
-                            "tagline":  "把校园过成一个社区",
-                            "keywords":  "广州 白云 太和 现代信息 学院 gz",
-                            "center":  {
-                                           "latitude":  23.3905,
-                                           "longitude":  113.3558
-                                       },
-                            "createdAt":  1797000000000
+                            "desc":  "校园型社区，在校师生约 8000 人，含实训楼、生活区与运动场。",
+                            "slogan":  "把校园过成一个社区",
+                            "keywords":  [
+                                             "广州现代信息",
+                                             "现代信息",
+                                             "广州",
+                                             "白云",
+                                             "gz",
+                                             "guangzhou"
+                                         ],
+                            "latitude":  23.2645,
+                            "longitude":  113.322,
+                            "createdAt":  1786792043703
                         }
                     ],
+    "keys":  [
+                 {
+                     "_id":  "k_1",
+                     "communityId":  "c_donghu",
+                     "key":  "DH7K2M9P",
+                     "createdAt":  1762600043703
+                 },
+                 {
+                     "_id":  "k_2",
+                     "communityId":  "c_gzxx",
+                     "key":  "GZ4N8T6Q",
+                     "createdAt":  1786792043703
+                 }
+             ],
     "posts":  [
-                  {
-                      "id":  "probe1797227711359",
-                      "communityId":  "c_gzxx",
-                      "title":  "【联调测试】从网页版写的",
-                      "content":  "如果你在小程序里看到这条，说明 网页版 → GitHub → 云函数 → 小程序 这条链通了。",
-                      "author":  "管理员",
-                      "createdAt":  1797227711362,
-                      "pinned":  false
-                  },
                   {
                       "_id":  "post_1",
                       "communityId":  "c_donghu",
