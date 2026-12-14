@@ -128,6 +128,7 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
     <div class="modebar">
       <span>数据模式：<b id="modeLabel">本地</b></span>
       <button class="btn ghost sm" id="btnToggleMode">切换</button>
+      <button class="btn ghost sm" id="btnSyncCfg">同步设置</button>
       <span style="margin-left:16px">社区：</span>
       <select id="cid" style="padding:5px 8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:13px"></select>
     </div>
@@ -222,12 +223,20 @@ function b64dec(x){ return decodeURIComponent(escape(atob(String(x).replace(/\s/
 function b64enc(x){ return btoa(unescape(encodeURIComponent(x))); }
 
 function ghPull(){
-  if(!ghToken()) return Promise.resolve(false);
-  return fetch(ghUrl() + '?t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
+  var url, hdrs;
+  if(ghToken()){
+    url = ghUrl() + '?t=' + Date.now();
+    hdrs = ghHead();
+  } else {
+    url = 'https://mg-114514.github.io/community-admin/data.json?t=' + Date.now();
+    hdrs = {};
+  }
+  return fetch(url, { headers: hdrs, cache:'no-store' })
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(j){
-      if(!j || !j.content) return false;
-      var d = JSON.parse(b64dec(j.content));
+      if(!j) return false;
+      var d = j;
+      if(j.content){ d = JSON.parse(b64dec(j.content)); }
       if(!d || !d.posts) return false;
       var curId = CFG.cid || (DB && DB.community && rid(DB.community)) || '';
       var clist = d.communities || [];
@@ -244,6 +253,8 @@ function ghPull(){
       render();
       var st = document.getElementById('hStatus');
       if(st) st.textContent = '云端 · ' + ((DB.community && DB.community.name) || '');
+      var ml = document.getElementById('modeLabel');
+      if(ml) ml.textContent = ghToken() ? '云端（GitHub 同步）' : '云端（公开读取）';
       return true;
     })
     .catch(function(){ return false; });
@@ -274,7 +285,6 @@ function ghPush(){
 }
 
 function ghStart(){
-  if(!ghToken()) return;
   ghPull();
   if(GH.timer) clearInterval(GH.timer);
   GH.timer = setInterval(function(){ if(!document.hidden) ghPull(); }, 8000);
@@ -332,6 +342,8 @@ function saveDB(){
   if(ghToken()){
     var t = Date.now();
     if(t - GH.lastPush > 1500){ GH.lastPush = t; ghPush(); }
+  } else {
+    toast('已保存在本地；要同步到云端请点「同步设置」填同步令牌');
   }
 }
 function resetSeed(){
@@ -776,6 +788,18 @@ $('#pw').addEventListener('keydown', function(e){
   if(e.key === 'Enter') $('#btnLogin').click();
 });
 
+$('#btnSyncCfg').addEventListener('click', function(){
+  var cur = ghToken();
+  var v = window.prompt(cur ? '当前已配置同步令牌。输入新令牌可更换；留空并确定则清除。' : '粘贴 GitHub 同步令牌（只保存在本浏览器，用于把网页改动写回云端）');
+  if(v === null) return;
+  v = v.trim();
+  if(v === ''){ if(cur) localStorage.removeItem('gh_token'); }
+  else { localStorage.setItem('gh_token', v); }
+  updateModeLabel();
+  ghStart();
+  toast(ghToken() ? '已配置同步令牌' : '已切换为公开读取模式');
+});
+
 function enterApp(){
   $('#viewLogin').hidden = true;
   $('#viewApp').hidden = false;
@@ -788,8 +812,12 @@ function enterApp(){
 /* ---------- 启动 ---------- */
 loadDB();
 if(!DB.community) DB.community = SEED.community;
-$('#modeLabel').textContent = '本地（浏览器存储）';
-if(ghToken()) $('#modeLabel').textContent = '云端（GitHub 同步）';
+function updateModeLabel(){
+  var el = $('#modeLabel');
+  if(!el) return;
+  el.textContent = ghToken() ? '云端（GitHub 同步）' : '云端（公开读取）';
+}
+updateModeLabel();
 if(sessionStorage.getItem('aw_auth') === '1') enterApp();
 
 window.__admin = { DB: function(){ return DB; }, resetSeed: resetSeed, saveDB: saveDB };
