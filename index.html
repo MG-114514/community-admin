@@ -128,6 +128,8 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
     <div class="modebar">
       <span>数据模式：<b id="modeLabel">本地</b></span>
       <button class="btn ghost sm" id="btnToggleMode">切换</button>
+      <span style="margin-left:16px">社区：</span>
+      <select id="cid" style="padding:5px 8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:13px"></select>
     </div>
 
     <div class="stats" id="stats"></div>
@@ -155,7 +157,8 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 var CFG = {
   pass: 'linyi123',                 // 与问卷系统同一套口令
   cloudApi: '',                      // 云函数 HTTP 网关，留空则只用本地
-  storageKey: 'aw_db_v1'
+  storageKey: 'aw_db_v1',
+  cid: ''                     // 当前正在管哪个社区
 };
 
 /* ---------- 工具 ---------- */
@@ -302,13 +305,34 @@ function resetSeed(){
 /* ---------- 视图 ---------- */
 var TAB = 'posts';
 
+// 只取本社区的数据；没有 communityId 的旧数据视为公共
+function cur(col){
+  var arr = (DB && DB[col]) || [];
+  if(!CFG.cid) return arr;
+  return arr.filter(function(x){ return !x.communityId || x.communityId === CFG.cid; });
+}
+function saveCid(){ try{ localStorage.setItem('aw_cid', CFG.cid || ''); }catch(e){} }
+function fillCid(){
+  var sel = document.getElementById('cid');
+  if(!sel) return;
+  var cs = (DB && DB.communities) || [];
+  if(!cs.length){ sel.innerHTML = '<option>（无）</option>'; return; }
+  var ids = cs.map(function(c){ return c.id || c._id; });
+  if(!CFG.cid || ids.indexOf(CFG.cid) < 0) CFG.cid = ids[0];
+  sel.innerHTML = cs.map(function(c){
+    var id = c.id || c._id;
+    return '<option value="' + esc(id) + '">' + esc(c.name || id) + '</option>';
+  }).join('');
+  sel.value = CFG.cid;
+  sel.onchange = function(){ CFG.cid = sel.value; saveCid(); render(); };
+}
+
 function renderStats(){
-  var d = DB;
-  var pending = d.feedbacks.filter(function(f){ return f.status === 'pending'; }).length;
+  var pending = cur('feedbacks').filter(function(f){ return f.status === 'pending'; }).length;
   $('#stats').innerHTML =
-    stat(d.posts.length, '社区内容') +
-    stat(d.tasks.length, '通知任务') +
-    stat(d.places.length, '社区地图') +
+    stat(cur('posts').length, '社区内容') +
+    stat(cur('tasks').length, '通知任务') +
+    stat(cur('places').length, '社区地图') +
     stat(pending, '待处理反馈');
 }
 function stat(n, label){
@@ -332,8 +356,9 @@ function head(title, addLabel, addAct){
 
 function listPosts(){
   var h = head('社区内容', '+ 发内容', 'post-add');
-  if(!DB.posts.length) return h + '<div class="empty">还没有内容，点右上角发一条</div>';
-  h += DB.posts.slice().sort(function(a,b){ return (b.pinned?1:0)-(a.pinned?1:0); }).map(function(p){
+  var ps = cur('posts');
+  if(!ps.length) return h + '<div class="empty">还没有内容，点右上角发一条</div>';
+  h += ps.slice().sort(function(a,b){ return (b.pinned?1:0)-(a.pinned?1:0); }).map(function(p){
     return '<div class="item">' +
       '<div class="meta">' +
         (p.pinned ? '<span class="tag orange">置顶</span>' : '') +
@@ -351,8 +376,9 @@ function listPosts(){
 
 function listTasks(){
   var h = head('通知任务', '+ 发通知', 'task-add');
-  if(!DB.tasks.length) return h + '<div class="empty">还没有通知</div>';
-  h += DB.tasks.map(function(t){
+  var ts = cur('tasks');
+  if(!ts.length) return h + '<div class="empty">还没有通知</div>';
+  h += ts.map(function(t){
     return '<div class="item">' +
       '<div class="meta"><span class="tag">' + esc(t.type||'通知') + '</span>' +
         (t.deadline ? '<span>截止 ' + esc(t.deadline) + '</span>' : '') +
@@ -369,8 +395,9 @@ function listTasks(){
 
 function listPlaces(){
   var h = head('社区地图', '+ 加点位', 'place-add');
-  if(!DB.places.length) return h + '<div class="empty">还没有点位</div>';
-  h += DB.places.map(function(pl){
+  var pls = cur('places');
+  if(!pls.length) return h + '<div class="empty">还没有点位</div>';
+  h += pls.map(function(pl){
     return '<div class="item">' +
       '<div class="meta"><span class="tag green">' + esc(pl.category||'其他') + '</span>' +
         '<span>' + Number(pl.lat).toFixed(4) + ', ' + Number(pl.lng).toFixed(4) + '</span></div>' +
@@ -386,9 +413,10 @@ function listPlaces(){
 
 function listFeedbacks(){
   var h = head('居民反馈', '', '');
-  var pend = DB.feedbacks.filter(function(f){ return f.status === 'pending'; });
-  var done = DB.feedbacks.filter(function(f){ return f.status !== 'pending'; });
-  if(!DB.feedbacks.length) return h + '<div class="empty">还没有反馈</div>';
+  var fbs = cur('feedbacks');
+  var pend = fbs.filter(function(f){ return f.status === 'pending'; });
+  var done = fbs.filter(function(f){ return f.status !== 'pending'; });
+  if(!fbs.length) return h + '<div class="empty">还没有反馈</div>';
   h += pend.map(function(f){ return fbItem(f, true); }).join('');
   h += done.map(function(f){ return fbItem(f, false); }).join('');
   return h;
@@ -488,7 +516,7 @@ document.addEventListener('click', function(e){
       var t = $('#f_title').value.trim();
       var c = $('#f_content').value.trim();
       if(!t){ toast('标题不能为空'); return; }
-      DB.posts.unshift({ id:uid('p'), title:t, content:c, author:'社区管理员',
+      DB.posts.unshift({ id:uid('p'), communityId:CFG.cid, title:t, content:c, author:'社区管理员',
         pinned: $('#f_pinned').checked, createdAt: nowStr() });
       saveDB(); closeSheet(); render(); toast('已发布');
     });
@@ -514,7 +542,7 @@ document.addEventListener('click', function(e){
     sheetWrap('发一条通知', formTask(), function(){
       var t = $('#f_title').value.trim();
       if(!t){ toast('标题不能为空'); return; }
-      DB.tasks.unshift({ id:uid('t'), type:$('#f_type').value, title:t,
+      DB.tasks.unshift({ id:uid('t'), communityId:CFG.cid, type:$('#f_type').value, title:t,
         content:$('#f_content').value.trim(), deadline:$('#f_deadline').value.trim(),
         createdAt: nowStr() });
       saveDB(); closeSheet(); render(); toast('已发布');
@@ -542,7 +570,7 @@ document.addEventListener('click', function(e){
     sheetWrap('新增点位', formPlace(), function(){
       var n = $('#f_name').value.trim();
       if(!n){ toast('名称不能为空'); return; }
-      DB.places.push({ id:uid('pl'), name:n, category:$('#f_category').value,
+      DB.places.push({ id:uid('pl'), communityId:CFG.cid, name:n, category:$('#f_category').value,
         desc:$('#f_desc').value.trim(),
         lat:parseFloat($('#f_lat').value)||30.5728,
         lng:parseFloat($('#f_lng').value)||114.3612 });
@@ -616,6 +644,7 @@ $('#pw').addEventListener('keydown', function(e){
 function enterApp(){
   $('#viewLogin').hidden = true;
   $('#viewApp').hidden = false;
+  fillCid();
   $('#hStatus').textContent = '已登录 · ' + (DB.community && DB.community.name || '');
   render();
   ghStart();
