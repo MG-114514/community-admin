@@ -7,7 +7,7 @@
 <title>社区管理 · 网页版</title>
 <style>
 :root{
-  --bg:#f4f8f0; --card:#fff; --ink:#1d2b26; --muted:#6b7d76;
+  --bg:#f4f8f0; --card:#fff; --ink:#1d2b26; --muted:#4f635a;
   --brand:#16332d; --accent:#c46a12; --line:#e2e8e4;
   --ok:#2E7D32; --warn:#c46a12; --err:#b3261e;
   --r:14px;
@@ -37,7 +37,9 @@ input[type=text],input[type=password],textarea,select{
   width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
   font:inherit;color:var(--ink);background:#fbfdfb;outline:none;
 }
-input:focus,textarea:focus{border-color:var(--accent)}
+input:focus,textarea:focus,select:focus{border-color:var(--accent);outline:2px solid rgba(196,106,18,.35);outline-offset:1px}
+input.err,textarea.err{border-color:var(--err);background:#fff7f6}
+.req{color:var(--err);font-weight:700}
 textarea{min-height:90px;resize:vertical}
 .row{display:grid;gap:12px;grid-template-columns:1fr}
 @media(min-width:620px){.row.two{grid-template-columns:1fr 1fr}}
@@ -49,7 +51,7 @@ textarea{min-height:90px;resize:vertical}
 }
 .btn:hover{filter:brightness(1.06)}
 .btn.ghost{background:transparent;color:var(--brand);border-color:var(--line)}
-.btn.sm{padding:7px 12px;font-size:14px;border-radius:8px}
+.btn.sm{padding:10px 14px;font-size:14px;border-radius:8px;min-height:44px}
 .btn.danger{background:#fdecea;color:var(--err);border-color:#f5c6c2}
 .btn:disabled{opacity:.5;cursor:not-allowed}
 
@@ -80,9 +82,10 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .toast{
   position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);
   background:rgba(22,51,45,.94);color:#fff;padding:11px 20px;border-radius:999px;font-size:14px;
-  opacity:0;pointer-events:none;transition:all .25s;z-index:99;max-width:86vw;
+  opacity:0;visibility:hidden;pointer-events:none;transition:all .25s;z-index:99;max-width:86vw;text-align:center;
 }
-.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.on{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) translateY(0)}
+.toast button{margin-left:10px;background:#fff;color:var(--brand);border:0;border-radius:999px;padding:4px 12px;font:inherit;font-size:13px;cursor:pointer}
 .mask{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;display:none}
 .mask.on{display:block}
 .sheet{
@@ -98,8 +101,18 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 .sheet.on{transform:translateY(0)}
 .sheet h2{margin:0 0 16px;font-size:18px}
 .sheet .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
-.hint{font-size:12px;color:var(--muted);margin-top:8px}
-.modebar{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:12px}
+.hint{font-size:13px;color:var(--muted);margin-top:8px}
+.hint.err{color:var(--err);font-weight:600}
+.modebar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:14px;color:var(--muted);margin-bottom:12px}
+.banner{border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.banner.ok{background:#e8f5e9;border:1px solid #bfe3c2;color:#1e5c24}
+.banner.warn{background:#fdf0e2;border:1px solid #f3d3ae;color:#7a4405}
+.banner b{font-size:15px}
+.banner .grow{flex:1;min-width:200px}
+.pwrow{display:flex;gap:8px}.pwrow input{flex:1}
+.searchbar{margin:0 0 12px}
+body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-edit"]{opacity:.45}
+.fbimg{max-width:100%;border-radius:10px;margin:6px 0;display:block}
 </style>
 </head>
 <body>
@@ -115,23 +128,29 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
   <section id="viewLogin">
     <div class="card" style="max-width:420px;margin:40px auto">
       <h2 style="margin:0 0 6px;font-size:20px">进入管理后台</h2>
-      <p style="margin:0 0 18px;color:var(--muted);font-size:14px">输入社区密钥。密钥由创建社区时生成。</p>
-      <label class="f">社区密钥</label>
-      <input id="pw" type="password" placeholder="8 位字母数字" autocomplete="off">
-      <div class="hint" id="loginHint"></div>
+      <p style="margin:0 0 18px;color:var(--muted);font-size:14px">输入社区密钥。密钥由创建社区时生成，大小写和空格都不用管。</p>
+      <label class="f" for="pw">社区密钥</label>
+      <div class="pwrow">
+        <input id="pw" type="password" placeholder="8 位字母数字" autocomplete="off" aria-label="社区密钥">
+        <button class="btn ghost" type="button" id="btnEye" aria-label="显示或隐藏密钥">显示</button>
+      </div>
+      <div class="hint" id="loginHint" role="status"></div>
+      <div class="hint">登录后刷新页面不用重新输入；关闭这个标签页后，下次需要重新登录。</div>
       <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">进入后台</button></div>
     </div>
   </section>
 
   <!-- 主界面 -->
   <section id="viewApp" hidden>
+    <div class="banner warn" id="modeBanner" role="status"></div>
     <div class="modebar">
-      <span>数据模式：<b id="modeLabel">本地</b></span>
-      <button class="btn ghost sm" id="btnToggleMode">切换</button>
-      <button class="btn ghost sm" id="btnSyncCfg">同步设置</button>
-      <span style="margin-left:16px">社区：</span>
-      <select id="cid" style="padding:5px 8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:13px"></select>
+      <span id="syncStatus">正在连接…</span>
+      <button class="btn ghost sm" id="btnSyncCfg">连接设置</button>
+      <span>社区：</span>
+      <select id="cid" aria-label="选择社区" style="padding:8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:14px;min-height:44px"></select>
+      <button class="btn ghost sm" id="btnLogout" style="margin-left:auto">退出登录</button>
     </div>
+    <div class="searchbar"><input id="searchBox" type="text" placeholder="搜索当前列表：输入标题、内容或姓名" aria-label="搜索当前列表"></div>
 
     <div class="stats" id="stats"></div>
 
@@ -147,11 +166,10 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
   </section>
 </main>
 
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
 
-<script src="file:///C:/Users/16670/.dsh/worlds/default/room/admin-sync-token.js"></script>
 <script>
 (function(){
 'use strict';
@@ -173,13 +191,41 @@ function esc(s){
     return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
   });
 }
-function toast(msg){
+function toast(msg, ms){
   var t = $('#toast');
   t.textContent = msg;
   t.classList.add('on');
   clearTimeout(t._tm);
-  t._tm = setTimeout(function(){ t.classList.remove('on'); }, 2000);
+  t._tm = setTimeout(function(){ t.classList.remove('on'); }, ms || 2600);
 }
+function toastUndo(msg, undoFn){
+  var t = $('#toast');
+  t.innerHTML = '';
+  t.appendChild(document.createTextNode(msg));
+  var b = document.createElement('button');
+  b.type = 'button'; b.textContent = '撤销';
+  b.onclick = function(){ t.classList.remove('on'); undoFn(); };
+  t.appendChild(b);
+  t.classList.add('on');
+  clearTimeout(t._tm);
+  t._tm = setTimeout(function(){ t.classList.remove('on'); }, 6000);
+}
+function snapshot(){ return JSON.stringify(DB); }
+function restoreSnapshot(snap){
+  try{ DB = JSON.parse(snap); }catch(e){ return; }
+  saveDB(); render(); toast('已撤销');
+}
+function clockStr(){
+  var d = new Date();
+  function p(n){ return n<10 ? '0'+n : ''+n; }
+  return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+}
+function setSyncStatus(txt){ var el = $('#syncStatus'); if(el) el.textContent = txt; }
+function isReadOnly(){ return !ghToken(); }
+/* 微信内置浏览器打开本地文件时，storage 可能直接抛错，统一兜底 */
+function ssGet(k){ try{ return sessionStorage.getItem(k); }catch(e){ return null; } }
+function ssSet(k,v){ try{ sessionStorage.setItem(k,v); }catch(e){} }
+function ssDel(k){ try{ sessionStorage.removeItem(k); }catch(e){} }
 function nowStr(){
   var d = new Date();
   function p(n){ return n<10 ? '0'+n : ''+n; }
@@ -233,7 +279,7 @@ function ghPull(){
     hdrs = {};
   }
   return fetch(url, { headers: hdrs, cache:'no-store' })
-    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(r){ if(!r.ok) throw new Error('http' + r.status); return r.json(); })
     .then(function(j){
       if(!j) return false;
       var d = j;
@@ -253,16 +299,19 @@ function ghPull(){
       try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){}
       render();
       var st = document.getElementById('hStatus');
-      if(st) st.textContent = '云端 · ' + ((DB.community && DB.community.name) || '');
-      var ml = document.getElementById('modeLabel');
-      if(ml) ml.textContent = ghToken() ? '云端（GitHub 同步）' : '云端（公开读取）';
+      if(st) st.textContent = '已登录 · ' + ((DB.community && DB.community.name) || '');
+      updateModeLabel();
+      setSyncStatus('数据已更新 · ' + clockStr());
       return true;
     })
-    .catch(function(){ return false; });
+    .catch(function(){
+      setSyncStatus('连接失败，显示的是上次的数据 · ' + clockStr());
+      return false;
+    });
 }
 
 function ghPush(){
-  if(!ghToken()) return Promise.resolve(false);
+  if(!ghToken()) return Promise.resolve({ ok:false, status:0 });
   return fetch(ghUrl(), { headers: ghHead() })
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(cur){
@@ -281,8 +330,8 @@ function ghPush(){
       if(cur && cur.sha) req.sha = cur.sha;
       return fetch(ghUrl(), { method:'PUT', headers: ghHead({'Content-Type':'application/json'}), body: JSON.stringify(req) });
     })
-    .then(function(r){ return r.ok; })
-    .catch(function(){ return false; });
+    .then(function(r){ return { ok: r.ok, status: r.status }; })
+    .catch(function(){ return { ok:false, status:0 }; });
 }
 
 function ghStart(){
@@ -339,13 +388,29 @@ function loadDB(){
   if(!DB.community) DB.community = DB.communities[0];
 }
 function saveDB(){
-  try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('本地保存失败，可能空间已满'); }
-  if(ghToken()){
-    var t = Date.now();
-    if(t - GH.lastPush > 1500){ GH.lastPush = t; ghPush(); }
-  } else {
-    toast('已保存在本地；要同步到云端请点「同步设置」填同步令牌');
+  try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('保存失败：浏览器空间可能已满，请联系开发人员', 5000); }
+  if(!ghToken()){
+    setSyncStatus('未连接：改动只存在这台电脑，不会同步到小程序');
+    return;
   }
+  setSyncStatus('正在同步到小程序…');
+  clearTimeout(GH.pushTimer);
+  GH.pushTimer = setTimeout(function(){
+    ghPush().then(function(res){
+      if(res && res.ok){
+        setSyncStatus('已同步到小程序 · ' + clockStr());
+      } else if(res && (res.status === 401 || res.status === 403)){
+        setSyncStatus('同步失败：连接码不对或已过期，请点「连接设置」重新填写');
+        toast('同步失败：连接码不对或已过期，改动只存在这台电脑', 6000);
+      } else if(res && res.status === 409){
+        setSyncStatus('同步失败：有人同时在改，请刷新页面后再试');
+        toast('同步失败：有人同时在改，请刷新页面后再试', 6000);
+      } else {
+        setSyncStatus('同步失败：请检查网络，改动只存在这台电脑');
+        toast('同步失败：请检查网络，改动只存在这台电脑', 6000);
+      }
+    });
+  }, 600);
 }
 function resetSeed(){
   DB = JSON.parse(JSON.stringify(SEED));
@@ -356,6 +421,13 @@ function resetSeed(){
 var TAB = 'posts';
 
 // 只取本社区的数据；没有 communityId 的旧数据视为公共
+var SEARCH = '';
+function matchSearch(x){
+  if(!SEARCH) return true;
+  var hay = [x.title,x.content,x.name,x.desc,x.address,x.category,x.type,x.author,x.userName,x.reply]
+    .filter(Boolean).join(' ').toLowerCase();
+  return hay.indexOf(SEARCH) >= 0;
+}
 function cur(col){
   var arr = (DB && DB[col]) || [];
   if(!CFG.cid) return arr;
@@ -378,7 +450,7 @@ function fillCid(){
     CFG.cid = sel.value; saveCid();
     for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === CFG.cid){ DB.community = cs[i]; break; } }
     var st = document.getElementById('hStatus');
-    if(st) st.textContent = (ghToken() ? '云端 · ' : '') + ((DB.community && DB.community.name) || '');
+    if(st) st.textContent = '已登录 · ' + ((DB.community && DB.community.name) || '');
     render();
   };
 }
@@ -414,8 +486,8 @@ function head(title, addLabel, addAct){
 
 function listPosts(){
   var h = head('社区内容', '+ 发内容', 'post-add');
-  var ps = cur('posts');
-  if(!ps.length) return h + '<div class="empty">还没有内容，点右上角发一条</div>';
+  var ps = cur('posts').filter(matchSearch);
+  if(!ps.length) return h + '<div class="empty">' + (SEARCH ? '没找到符合搜索的内容，换个词试试' : '还没有内容，点右上角发一条') + '</div>';
   h += ps.slice().sort(function(a,b){ return (b.pinned?1:0)-(a.pinned?1:0); }).map(function(p){
     return '<div class="item">' +
       '<div class="meta">' +
@@ -434,8 +506,8 @@ function listPosts(){
 
 function listTasks(){
   var h = head('通知任务', '+ 发通知', 'task-add');
-  var ts = cur('tasks');
-  if(!ts.length) return h + '<div class="empty">还没有通知</div>';
+  var ts = cur('tasks').filter(matchSearch);
+  if(!ts.length) return h + '<div class="empty">' + (SEARCH ? '没找到符合搜索的通知' : '还没有通知') + '</div>';
   h += ts.map(function(t){
     return '<div class="item">' +
       '<div class="meta"><span class="tag">' + esc(typeLabel(t.type)) + '</span>' +
@@ -453,8 +525,8 @@ function listTasks(){
 
 function listPlaces(){
   var h = head('社区地图', '+ 加点位', 'place-add');
-  var pls = cur('places');
-  if(!pls.length) return h + '<div class="empty">还没有点位</div>';
+  var pls = cur('places').filter(matchSearch);
+  if(!pls.length) return h + '<div class="empty">' + (SEARCH ? '没找到符合搜索的点位' : '还没有点位') + '</div>';
   h += pls.map(function(pl){
     var la = (pl.latitude != null ? pl.latitude : pl.lat);
     var lo = (pl.longitude != null ? pl.longitude : pl.lng);
@@ -473,10 +545,10 @@ function listPlaces(){
 
 function listFeedbacks(){
   var h = head('居民反馈', '', '');
-  var fbs = cur('feedbacks');
+  var fbs = cur('feedbacks').filter(matchSearch);
   var pend = fbs.filter(isPending);
   var done = fbs.filter(function(f){ return !isPending(f); });
-  if(!fbs.length) return h + '<div class="empty">还没有反馈</div>';
+  if(!fbs.length) return h + '<div class="empty">' + (SEARCH ? '没找到符合搜索的反馈' : '还没有反馈') + '</div>';
   h += pend.map(function(f){ return fbItem(f, true); }).join('');
   h += done.map(function(f){ return fbItem(f, false); }).join('');
   return h;
@@ -491,7 +563,7 @@ function fbItem(f, isPending){
       '<span class="tag">' + esc(cat) + '</span>' +
       '<span>' + esc(ftime(f.createdAt)) + '</span>' +
     '</div>' +
-    '<p>' + esc(f.content) + '</p>' +
+    '<p>' + esc(f.content) + '</p>' + fbImages(f) +
     '<div class="meta">' + esc(author) + '</div>' +
     (f.reply ? '<div style="background:#f4f8f0;border-left:3px solid var(--accent);padding:10px 12px;border-radius:8px;margin:8px 0"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">社区回复 ' + esc(ftime(f.repliedAt)) + '</div>' + esc(f.reply) + '</div>' : '') +
     '<div class="ops">' +
@@ -500,6 +572,16 @@ function fbItem(f, isPending){
     '</div></div>';
 }
 
+function fbImages(f){
+  var imgs = f.images || f.image || f.photos || [];
+  if(typeof imgs === 'string') imgs = [imgs];
+  if(!imgs || !imgs.length) return '';
+  return imgs.map(function(im){
+    var url = typeof im === 'string' ? im : (im && (im.url || im.src || im.path)) || '';
+    if(!/^https?:\/\//.test(url)) return '';
+    return '<img class="fbimg" src="' + esc(url) + '" alt="居民上传的图片" loading="lazy" onerror="this.style.display=\'none\'">';
+  }).join('');
+}
 function listKeys(){
   var cs = (DB && DB.communities) || [];
   var ks = (DB && DB.keys) || [];
@@ -533,6 +615,13 @@ function closeSheet(){
   $('#sheet').classList.remove('on');
 }
 
+function needField(sel, msg){
+  var el = $(sel);
+  if(el && el.value.trim()){ el.classList.remove('err'); return true; }
+  if(el){ el.classList.add('err'); el.focus(); }
+  toast(msg);
+  return false;
+}
 function sheetWrap(title, fieldsHtml, onOk){
   openSheet(
     '<h2>' + esc(title) + '</h2>' + fieldsHtml +
@@ -547,7 +636,7 @@ function sheetWrap(title, fieldsHtml, onOk){
 /* ---------- 表单 ---------- */
 function formPost(p){
   p = p || {};
-  return '<label class="f">标题</label><input id="f_title" type="text" value="' + esc(p.title||'') + '" placeholder="比如：社区三十年，从一片滩涂说起">' +
+  return '<label class="f">标题 <span class="req">*</span></label><input id="f_title" type="text" value="' + esc(p.title||'') + '" placeholder="比如：社区三十年，从一片滩涂说起">' +
     '<div style="height:12px"></div>' +
     '<label class="f">正文</label><textarea id="f_content" placeholder="讲讲这段社区的记忆、人物或变化…">' + esc(p.content||'') + '</textarea>' +
     '<div style="height:12px"></div>' +
@@ -565,7 +654,7 @@ function formTask(t){
     '<select id="f_type">' +
       ['notice','task','survey'].map(function(x){ return '<option value="' + x + '"' + (curType===x?' selected':'') + '>' + TASK_TYPE[x] + '</option>'; }).join('') +
     '</select><div style="height:12px"></div>' +
-    '<label class="f">标题</label><input id="f_title" type="text" value="' + esc(t.title||'') + '" placeholder="比如：本周六上午停水检修通知">' +
+    '<label class="f">标题 <span class="req">*</span></label><input id="f_title" type="text" value="' + esc(t.title||'') + '" placeholder="比如：本周六上午停水检修通知">' +
     '<div style="height:12px"></div>' +
     '<label class="f">正文</label><textarea id="f_content" placeholder="写清楚时间、范围、要居民做什么">' + esc(t.content||'') + '</textarea>' +
     '<div style="height:12px"></div>' +
@@ -575,7 +664,7 @@ function formPlace(pl){
   pl = pl || {};
   var la = (pl.latitude != null ? pl.latitude : pl.lat);
   var lo = (pl.longitude != null ? pl.longitude : pl.lng);
-  return '<label class="f">名称</label><input id="f_name" type="text" value="' + esc(pl.name||'') + '" placeholder="比如：社区食堂">' +
+  return '<label class="f">名称 <span class="req">*</span></label><input id="f_name" type="text" value="' + esc(pl.name||'') + '" placeholder="比如：社区食堂">' +
     '<div style="height:12px"></div>' +
     '<label class="f">分类</label>' +
     '<select id="f_category">' +
@@ -584,9 +673,9 @@ function formPlace(pl){
     '<label class="f">位置说明</label><input id="f_desc" type="text" value="' + esc(pl.desc||pl.address||'') + '" placeholder="比如：3 号楼一层">' +
     '<div style="height:12px"></div>' +
     '<div class="row two">' +
-      '<div><label class="f">纬度</label><input id="f_lat" type="text" value="' + (la||30.5728) + '"></div>' +
-      '<div><label class="f">经度</label><input id="f_lng" type="text" value="' + (lo||114.3612) + '"></div>' +
-    '</div>';
+      '<div><label class="f">地图坐标（纬度）</label><input id="f_lat" type="text" inputmode="decimal" value="' + (la||30.5728) + '"></div>' +
+      '<div><label class="f">地图坐标（经度）</label><input id="f_lng" type="text" inputmode="decimal" value="' + (lo||114.3612) + '"></div>' +
+    '</div><div class="hint">不懂坐标就别改，默认位置在社区中心附近；改错了地图上的点会跑偏。</div>';
 }
 
 /* ---------- 事件 ---------- */
@@ -597,6 +686,11 @@ document.addEventListener('click', function(e){
   var id  = el.getAttribute('data-id');
 
   if(act === 'sheet-cancel'){ closeSheet(); return; }
+  var MUTATING = /^(post|task|place)-(add|edit|del)$|^fb-(reply|close)$|^key-reset$/;
+  if(MUTATING.test(act) && isReadOnly()){
+    toast('现在是只能查看的状态，改了也不会同步到小程序。先点上方「去连接」', 6000);
+    return;
+  }
   if(act === 'sheet-ok'){
     if(window._sheetOk){ window._sheetOk(); }
     return;
@@ -606,7 +700,7 @@ document.addEventListener('click', function(e){
     sheetWrap('发一条内容', formPost(), function(){
       var t = $('#f_title').value.trim();
       var c = $('#f_content').value.trim();
-      if(!t){ toast('标题不能为空'); return; }
+      if(!needField('#f_title','请先填写标题')) return;
       DB.posts.unshift({ _id:uid('p'), communityId:CFG.cid, title:t, content:c, images:[], author:'社区管理员',
         pinned: $('#f_pinned').checked, views:0, likes:[], createdAt: Date.now() });
       saveDB(); closeSheet(); render(); toast('已发布');
@@ -616,23 +710,24 @@ document.addEventListener('click', function(e){
     var p = DB.posts.find(function(x){ return rid(x) === id; });
     if(!p) return;
     sheetWrap('编辑内容', formPost(p), function(){
+      if(!needField('#f_title','请先填写标题')) return;
       p.title = $('#f_title').value.trim();
       p.content = $('#f_content').value.trim();
       p.pinned = $('#f_pinned').checked;
-      if(!p.title){ toast('标题不能为空'); return; }
       saveDB(); closeSheet(); render(); toast('已保存');
     });
   }
   if(act === 'post-del'){
-    if(!confirm('确定删除这条内容？')) return;
+    if(!confirm('确定删除这条内容？删错了 6 秒内可以撤销。')) return;
+    var snap1 = snapshot();
     DB.posts = DB.posts.filter(function(x){ return rid(x) !== id; });
-    saveDB(); render(); toast('已删除');
+    saveDB(); render(); toastUndo('已删除', function(){ restoreSnapshot(snap1); });
   }
 
   if(act === 'task-add'){
     sheetWrap('发一条通知', formTask(), function(){
       var t = $('#f_title').value.trim();
-      if(!t){ toast('标题不能为空'); return; }
+      if(!needField('#f_title','请先填写标题')) return;
       DB.tasks.unshift({ _id:uid('t'), communityId:CFG.cid, type:$('#f_type').value, title:t,
         content:$('#f_content').value.trim(), deadline:$('#f_deadline').value.trim(),
         survey:null, published:true, createdAt: Date.now() });
@@ -643,24 +738,25 @@ document.addEventListener('click', function(e){
     var tk = DB.tasks.find(function(x){ return rid(x) === id; });
     if(!tk) return;
     sheetWrap('编辑通知', formTask(tk), function(){
+      if(!needField('#f_title','请先填写标题')) return;
       tk.type = $('#f_type').value;
       tk.title = $('#f_title').value.trim();
       tk.content = $('#f_content').value.trim();
       tk.deadline = $('#f_deadline').value.trim();
-      if(!tk.title){ toast('标题不能为空'); return; }
       saveDB(); closeSheet(); render(); toast('已保存');
     });
   }
   if(act === 'task-del'){
-    if(!confirm('确定删除这条通知？')) return;
+    if(!confirm('确定删除这条通知？删错了 6 秒内可以撤销。')) return;
+    var snap2 = snapshot();
     DB.tasks = DB.tasks.filter(function(x){ return rid(x) !== id; });
-    saveDB(); render(); toast('已删除');
+    saveDB(); render(); toastUndo('已删除', function(){ restoreSnapshot(snap2); });
   }
 
   if(act === 'place-add'){
     sheetWrap('新增点位', formPlace(), function(){
       var n = $('#f_name').value.trim();
-      if(!n){ toast('名称不能为空'); return; }
+      if(!needField('#f_name','请先填写名称')) return;
       DB.places.push({ _id:uid('pl'), communityId:CFG.cid, name:n, category:$('#f_category').value,
         desc:$('#f_desc').value.trim(), address:$('#f_desc').value.trim(),
         latitude:parseFloat($('#f_lat').value)||30.5728,
@@ -672,28 +768,29 @@ document.addEventListener('click', function(e){
     var pl = DB.places.find(function(x){ return rid(x) === id; });
     if(!pl) return;
     sheetWrap('编辑点位', formPlace(pl), function(){
+      if(!needField('#f_name','请先填写名称')) return;
       pl.name = $('#f_name').value.trim();
       pl.category = $('#f_category').value;
       pl.desc = $('#f_desc').value.trim();
       pl.latitude = parseFloat($('#f_lat').value)||pl.latitude||pl.lat;
       pl.longitude = parseFloat($('#f_lng').value)||pl.longitude||pl.lng;
-      if(!pl.name){ toast('名称不能为空'); return; }
       saveDB(); closeSheet(); render(); toast('已保存');
     });
   }
   if(act === 'place-del'){
-    if(!confirm('确定删除这个点位？')) return;
+    if(!confirm('确定删除这个点位？删错了 6 秒内可以撤销。')) return;
+    var snap3 = snapshot();
     DB.places = DB.places.filter(function(x){ return rid(x) !== id; });
-    saveDB(); render(); toast('已删除');
+    saveDB(); render(); toastUndo('已删除', function(){ restoreSnapshot(snap3); });
   }
 
   if(act === 'fb-reply'){
     var fb = DB.feedbacks.find(function(x){ return rid(x) === id; });
     if(!fb) return;
-    sheetWrap('回复居民', '<label class="f">回复内容</label><textarea id="f_reply" placeholder="说明处理结果，或解释为什么这样处理">' + esc(fb.reply||'') + '</textarea>', function(){
+    sheetWrap('回复居民', '<label class="f">回复内容 <span class="req">*</span></label><textarea id="f_reply" placeholder="说明处理结果，或解释为什么这样处理">' + esc(fb.reply||'') + '</textarea>', function(){
+      if(!needField('#f_reply','请先填写回复内容')) return;
       fb.reply = $('#f_reply').value.trim();
       fb.repliedAt = nowStr().slice(0,10);
-      if(!fb.reply){ toast('回复不能为空'); return; }
       if(isPending(fb)) fb.status = 'replied';
       saveDB(); closeSheet(); render(); toast('已回复');
     });
@@ -706,6 +803,11 @@ document.addEventListener('click', function(e){
     saveDB(); render(); toast('已标记办结');
   }
 
+  if(act === 'key-undo'){
+    closeSheet();
+    if(window._keyUndo) window._keyUndo();
+    return;
+  }
   if(act === 'key-copy'){
     var kv = el.getAttribute('data-key') || '';
     copyText(kv);
@@ -715,23 +817,31 @@ document.addEventListener('click', function(e){
     var kcid = el.getAttribute('data-cid');
     var cc = (DB.communities || []).find(function(c){ return rid(c) === kcid; });
     var cname = cc ? (cc.name || kcid) : kcid;
-    if(!confirm('给「' + cname + '」重新生成密钥？旧密钥会立刻作废。')) return;
+    if(!confirm('给「' + cname + '」重新生成密钥？旧密钥会立刻作废，记得把新密钥通知到人。')) return;
+    var snapK = snapshot();
     var nk = genKey();
     if(!DB.keys) DB.keys = [];
     var hit = null;
     for(var ki=0; ki<DB.keys.length; ki++){ if(DB.keys[ki] && DB.keys[ki].communityId === kcid){ hit = DB.keys[ki]; break; } }
     if(hit){ hit.key = nk; }
     else { DB.keys.push({ _id: 'k_' + Date.now(), communityId: kcid, key: nk }); }
-    saveDB(); render(); toast('新密钥：' + nk);
+    saveDB(); render();
+    openSheet('<h2>「' + esc(cname) + '」的新密钥</h2>' +
+      '<p style="color:var(--muted);font-size:14px">旧密钥已经作废。请把新密钥记下来并通知相关人员。</p>' +
+      '<div style="font-size:32px;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:4px;font-weight:700;text-align:center;padding:16px;background:#f4f8f0;border-radius:12px">' + esc(nk) + '</div>' +
+      '<div class="foot"><button class="btn ghost" data-act="key-undo">撤销，恢复旧密钥</button>' +
+      '<button class="btn" data-act="key-copy" data-key="' + esc(nk) + '">复制新密钥</button>' +
+      '<button class="btn ghost" data-act="sheet-cancel">完成</button></div>');
+    window._keyUndo = function(){ restoreSnapshot(snapK); };
     return;
   }
 });
 function copyText(s){
   if(navigator.clipboard && navigator.clipboard.writeText){
-    navigator.clipboard.writeText(s).then(function(){ toast('已复制：' + s); }, function(){ toast('复制失败，请手动记下：' + s); });
+    navigator.clipboard.writeText(s).then(function(){ toast('已复制'); }, function(){ toast('复制失败，请手动抄下来', 5000); });
   } else {
     var ta = document.createElement('textarea'); ta.value = s; document.body.appendChild(ta); ta.select();
-    try{ document.execCommand('copy'); toast('已复制：' + s); }catch(e){ toast('复制失败，请手动记下：' + s); }
+    try{ document.execCommand('copy'); toast('已复制'); }catch(e){ toast('复制失败，请手动抄下来', 5000); }
     document.body.removeChild(ta);
   }
 }
@@ -747,9 +857,23 @@ $('#tabs').addEventListener('click', function(e){
 });
 
 /* ---------- 登录 ---------- */
+var LOGIN_FAILS = 0, LOGIN_LOCK_UNTIL = 0;
+$('#btnEye').addEventListener('click', function(){
+  var pw = $('#pw');
+  var show = pw.type === 'password';
+  pw.type = show ? 'text' : 'password';
+  $('#btnEye').textContent = show ? '隐藏' : '显示';
+  pw.focus();
+});
 $('#btnLogin').addEventListener('click', function(){
+  var hint = $('#loginHint');
+  if(Date.now() < LOGIN_LOCK_UNTIL){
+    hint.className = 'hint err';
+    hint.textContent = '输错次数太多，请等 ' + Math.ceil((LOGIN_LOCK_UNTIL - Date.now())/1000) + ' 秒再试';
+    return;
+  }
   var v = $('#pw').value.trim();
-  if(!v){ $('#loginHint').textContent = '请输入密钥'; return; }
+  if(!v){ hint.className = 'hint err'; hint.textContent = '请先输入密钥'; $('#pw').focus(); return; }
   var btn = $('#btnLogin');
   btn.disabled = true;
   $('#loginHint').textContent = '正在核对密钥…';
@@ -763,42 +887,95 @@ $('#btnLogin').addEventListener('click', function(){
       CFG.cid = cid; saveCid();
       var cs = (DB && DB.communities) || [];
       for(var j=0;j<cs.length;j++){ if(rid(cs[j]) === cid){ DB.community = cs[j]; break; } }
-      sessionStorage.setItem('aw_auth', '1');
+      LOGIN_FAILS = 0;
+      ssSet('aw_auth', '1');
       btn.disabled = false;
-      $('#loginHint').textContent = '';
+      hint.className = 'hint'; hint.textContent = '';
       enterApp();
       return;
     }
     if(v === CFG.pass){
-      sessionStorage.setItem('aw_auth', '1');
+      LOGIN_FAILS = 0;
+      ssSet('aw_auth', '1');
       btn.disabled = false;
-      $('#loginHint').textContent = '';
+      hint.className = 'hint'; hint.textContent = '';
       enterApp();
       return;
     }
     btn.disabled = false;
-    $('#loginHint').textContent = '密钥不对，请核对（注意别把 0 和 O 看混）';
+    LOGIN_FAILS++;
+    hint.className = 'hint err';
+    if(LOGIN_FAILS >= 5){
+      LOGIN_LOCK_UNTIL = Date.now() + 30000;
+      LOGIN_FAILS = 0;
+      hint.textContent = '已经输错 5 次，请等 30 秒再试。也可以找管理员核对密钥。';
+    } else {
+      hint.textContent = '密钥不对，请核对（注意别把 0 和 O、1 和 I 看混），还可以试 ' + (5 - LOGIN_FAILS) + ' 次';
+    }
+    $('#pw').select();
   }
-  if(ghToken()){
-    ghPull().then(check, check);
-  } else {
-    check();
-  }
+  var done = false;
+  function checkOnce(){ if(done) return; done = true; check(); }
+  /* 先拉一次最新数据核对密钥（密钥可能刚被重置），最多等 4 秒，拉不到就用本地数据核对 */
+  Promise.race([
+    ghPull(),
+    new Promise(function(r){ setTimeout(r, 4000); })
+  ]).then(checkOnce, checkOnce);
 });
 $('#pw').addEventListener('keydown', function(e){
   if(e.key === 'Enter') $('#btnLogin').click();
 });
 
-$('#btnSyncCfg').addEventListener('click', function(){
+function openSyncCfg(){
   var cur = ghToken();
-  var v = window.prompt(cur ? '当前已配置同步令牌。输入新令牌可更换；留空并确定则清除。' : '粘贴 GitHub 同步令牌（只保存在本浏览器，用于把网页改动写回云端）');
-  if(v === null) return;
-  v = v.trim();
-  if(v === ''){ if(cur) localStorage.removeItem('gh_token'); }
-  else { localStorage.setItem('gh_token', v); }
-  updateModeLabel();
-  ghStart();
-  toast(ghToken() ? '已配置同步令牌' : '已切换为公开读取模式');
+  openSheet(
+    '<h2>连接设置</h2>' +
+    '<p style="color:var(--muted);font-size:14px;margin-top:0">' +
+      (cur ? '这台电脑已经连接，可以发布。换连接码时把新的粘贴进来即可。'
+           : '连接后，在这里改的内容才会同步到小程序。连接码找开发人员要，只保存在这台电脑的浏览器里，不要发给无关的人。') +
+    '</p>' +
+    '<label class="f" for="f_token">连接码</label>' +
+    '<input id="f_token" type="password" placeholder="把连接码粘贴到这里" autocomplete="off">' +
+    '<div class="hint">保存后会自动测试连接；如果连接码不对，顶部会提示同步失败。</div>' +
+    '<div class="foot">' +
+      (cur ? '<button class="btn danger" id="btnTokenClear">断开连接</button>' : '') +
+      '<button class="btn ghost" data-act="sheet-cancel">取消</button>' +
+      '<button class="btn" id="btnTokenSave">保存并连接</button>' +
+    '</div>'
+  );
+  var save = $('#btnTokenSave');
+  if(save) save.onclick = function(){
+    var v = $('#f_token').value.trim();
+    if(!v){ needField('#f_token','请先粘贴连接码'); return; }
+    try{ localStorage.setItem('gh_token', v); }catch(e){}
+    closeSheet();
+    updateModeLabel();
+    setSyncStatus('正在测试连接…');
+    ghPull().then(function(ok){
+      toast(ok ? '已连接，可以发布了' : '连接失败：请核对连接码和网络', ok ? 2600 : 6000);
+    });
+  };
+  var clear = $('#btnTokenClear');
+  if(clear) clear.onclick = function(){
+    if(!confirm('断开后只能查看，不能发布。确定断开？')) return;
+    try{ localStorage.removeItem('gh_token'); }catch(e){}
+    closeSheet();
+    updateModeLabel();
+    setSyncStatus('未连接：只能查看');
+    toast('已断开连接，现在只能查看');
+  };
+  var inp = $('#f_token');
+  if(inp) inp.focus();
+}
+$('#btnSyncCfg').addEventListener('click', openSyncCfg);
+$('#btnLogout').addEventListener('click', function(){
+  if(!confirm('确定退出登录？')) return;
+  ssDel('aw_auth');
+  location.reload();
+});
+$('#searchBox').addEventListener('input', function(){
+  SEARCH = this.value.trim().toLowerCase();
+  render();
 });
 
 function enterApp(){
@@ -806,6 +983,7 @@ function enterApp(){
   $('#viewApp').hidden = false;
   fillCid();
   $('#hStatus').textContent = '已登录 · ' + (DB.community && DB.community.name || '');
+  updateModeLabel();
   render();
   ghStart();
 }
@@ -814,12 +992,22 @@ function enterApp(){
 loadDB();
 if(!DB.community) DB.community = SEED.community;
 function updateModeLabel(){
-  var el = $('#modeLabel');
-  if(!el) return;
-  el.textContent = ghToken() ? '云端（GitHub 同步）' : '云端（公开读取）';
+  var b = $('#modeBanner');
+  document.body.classList.toggle('readonly', isReadOnly());
+  if(!b) return;
+  if(ghToken()){
+    b.className = 'banner ok';
+    b.innerHTML = '<span class="grow"><b>已连接，可以发布</b>　在这里改的内容会同步到小程序。</span>';
+  } else {
+    b.className = 'banner warn';
+    b.innerHTML = '<span class="grow"><b>未连接，只能查看</b>　现在改内容不会同步到小程序，换台电脑就没了。</span>' +
+      '<button class="btn sm" type="button" id="btnBannerCfg">去连接</button>';
+    var bb = $('#btnBannerCfg');
+    if(bb) bb.onclick = function(){ openSyncCfg(); };
+  }
 }
 updateModeLabel();
-if(sessionStorage.getItem('aw_auth') === '1') enterApp();
+if(ssGet('aw_auth') === '1') enterApp();
 
 window.__admin = { DB: function(){ return DB; }, resetSeed: resetSeed, saveDB: saveDB };
 
