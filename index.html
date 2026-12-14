@@ -204,8 +204,12 @@ function ghPull(){
       if(!j || !j.content) return false;
       var d = JSON.parse(b64dec(j.content));
       if(!d || !d.posts) return false;
+      var curId = (DB.community && DB.community.id) || '';
+      var clist = d.communities || [];
+      var picked = null;
+      for (var ci = 0; ci < clist.length; ci++) { if (clist[ci].id === curId) { picked = clist[ci]; break; } }
       DB = {
-        community: (d.communities && d.communities[0]) || DB.community || SEED.community,
+        community: picked || clist[0] || DB.community || SEED.community,
         posts: d.posts || [], tasks: d.tasks || [],
         places: d.places || [], feedbacks: d.feedbacks || []
       };
@@ -220,16 +224,20 @@ function ghPull(){
 
 function ghPush(){
   if(!ghToken()) return Promise.resolve(false);
-  var payload = {
-    updatedAt: new Date().toISOString(),
-    communities: [DB.community],
-    posts: DB.posts, tasks: DB.tasks, places: DB.places, feedbacks: DB.feedbacks
-  };
-  var body = b64enc(JSON.stringify(payload));
   return fetch(ghUrl(), { headers: ghHead() })
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(cur){
-      var req = { message:'update from web', content: body };
+      var remote = null;
+      try { if(cur && cur.content) remote = JSON.parse(b64dec(cur.content)); } catch(e){}
+      var list = (remote && remote.communities) || [];
+      var myId = (DB.community && DB.community.id) || '';
+      var others = list.filter(function(c){ return c && c.id !== myId; });
+      var payload = {
+        updatedAt: new Date().toISOString(),
+        communities: [DB.community].concat(others),
+        posts: DB.posts, tasks: DB.tasks, places: DB.places, feedbacks: DB.feedbacks
+      };
+      var req = { message:'update from web', content: b64enc(JSON.stringify(payload)) };
       if(cur && cur.sha) req.sha = cur.sha;
       return fetch(ghUrl(), { method:'PUT', headers: ghHead({'Content-Type':'application/json'}), body: JSON.stringify(req) });
     })
