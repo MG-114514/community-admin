@@ -139,6 +139,7 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
       <button data-tab="tasks">通知任务</button>
       <button data-tab="places">社区地图</button>
       <button data-tab="feedbacks">居民反馈</button>
+      <button data-tab="keys">🔑 密钥管理</button>
     </nav>
 
     <div id="panel"></div>
@@ -183,6 +184,27 @@ function nowStr(){
   return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) +
          ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
+/* 兼容云库（_id / 数字时间 / 英文枚举）与本地种子两种形状 */
+function rid(x){ return (x && (x._id || x.id)) || ''; }
+function ftime(v){
+  if(v == null || v === '') return '';
+  if(typeof v === 'number' || /^\d{10,}$/.test(String(v))){
+    var d = new Date(Number(v));
+    function p(n){ return n<10 ? '0'+n : ''+n; }
+    return d.getFullYear() + '-' + p(d.getMonth()+1) + '-' + p(d.getDate()) +
+           ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  return String(v);
+}
+var TASK_TYPE = { notice:'通知', task:'任务', survey:'问卷' };
+function typeLabel(t){ return TASK_TYPE[t] ? TASK_TYPE[t] : (t || '通知'); }
+function isPending(fb){ var s = fb.status || 'open'; return s !== 'closed'; }
+function normKey(v){ return String(v || '').replace(/[\s\-]/g, '').toUpperCase(); }
+function genKey(){
+  var cs = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789', s = '';
+  for(var i=0;i<8;i++) s += cs.charAt(Math.floor(Math.random()*cs.length));
+  return s;
+}
 
 /* ---------- 数据层 ---------- */
 var DB = null;
@@ -207,13 +229,14 @@ function ghPull(){
       if(!j || !j.content) return false;
       var d = JSON.parse(b64dec(j.content));
       if(!d || !d.posts) return false;
-      var curId = (DB.community && DB.community.id) || '';
+      var curId = CFG.cid || (DB && DB.community && rid(DB.community)) || '';
       var clist = d.communities || [];
       var picked = null;
-      for (var ci = 0; ci < clist.length; ci++) { if (clist[ci].id === curId) { picked = clist[ci]; break; } }
+      for (var ci = 0; ci < clist.length; ci++) { if (rid(clist[ci]) === curId) { picked = clist[ci]; break; } }
       DB = {
         communities: clist,
-        community: picked || clist[0] || DB.community || SEED.community,
+        community: picked || clist[0] || (DB && DB.community) || SEED.community,
+        keys: d.keys || (DB && DB.keys) || [],
         posts: d.posts || [], tasks: d.tasks || [],
         places: d.places || [], feedbacks: d.feedbacks || []
       };
@@ -234,11 +257,12 @@ function ghPush(){
       var remote = null;
       try { if(cur && cur.content) remote = JSON.parse(b64dec(cur.content)); } catch(e){}
       var list = (remote && remote.communities) || [];
-      var myId = (DB.community && DB.community.id) || '';
-      var others = list.filter(function(c){ return c && c.id !== myId; });
+      var myId = (DB.community && rid(DB.community)) || '';
+      var others = list.filter(function(c){ return c && rid(c) !== myId; });
       var payload = {
         updatedAt: new Date().toISOString(),
-        communities: [DB.community].concat(others),
+        communities: [DB.community].concat(others).filter(Boolean),
+        keys: DB.keys || (remote && remote.keys) || [],
         posts: DB.posts, tasks: DB.tasks, places: DB.places, feedbacks: DB.feedbacks
       };
       var req = { message:'update from web', content: b64enc(JSON.stringify(payload)) };
@@ -258,6 +282,14 @@ function ghStart(){
 
 var SEED = {
   community: { id:'c_donghu', name:'东湖社区', intro:'三十年的老邻居，和正在长大的孩子' },
+  communities: [
+    { id:'c_donghu', name:'东湖社区', intro:'三十年的老邻居，和正在长大的孩子' },
+    { id:'c_gzxx', name:'广州现代信息学院社区', intro:'把校园过成一个社区' }
+  ],
+  keys: [
+    { id:'k_1', communityId:'c_donghu', key:'DH7K2M9P' },
+    { id:'k_2', communityId:'c_gzxx', key:'GZ4N8T6Q' }
+  ],
   posts: [
     { id:'p1', title:'东湖社区三十年：从砖瓦房到六层楼', content:'1993 年，这里还是一片菜地边的砖瓦房，一共 4 栋，住着 68 户人家。2001 年第一次房改，家家户户砌了院墙；2012 年整体改造，4 栋并成 6 栋六层楼。', author:'社区管理员', pinned:true, createdAt:'2026-12-13 21:40' },
     { id:'p2', title:'老照片征集：你家的第一张全家福', content:'想给社区做一面照片墙。有老照片的邻居，拍下来发到社区微信群，我们统一冲印装框。', author:'社区管理员', pinned:false, createdAt:'2026-12-12 10:12' },
@@ -286,10 +318,14 @@ var SEED = {
 function loadDB(){
   try{
     var raw = localStorage.getItem(CFG.storageKey);
-    if(raw){ DB = JSON.parse(raw); return; }
+    if(raw){ DB = JSON.parse(raw); }
   }catch(e){}
-  DB = JSON.parse(JSON.stringify(SEED));
-  saveDB();
+  if(!DB){
+    DB = JSON.parse(JSON.stringify(SEED));
+  }
+  if(!DB.communities || !DB.communities.length) DB.communities = [DB.community || SEED.community];
+  if(!DB.keys) DB.keys = SEED.keys.slice();
+  if(!DB.community) DB.community = DB.communities[0];
 }
 function saveDB(){
   try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('本地保存失败，可能空间已满'); }
@@ -325,11 +361,17 @@ function fillCid(){
     return '<option value="' + esc(id) + '">' + esc(c.name || id) + '</option>';
   }).join('');
   sel.value = CFG.cid;
-  sel.onchange = function(){ CFG.cid = sel.value; saveCid(); render(); };
+  sel.onchange = function(){
+    CFG.cid = sel.value; saveCid();
+    for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === CFG.cid){ DB.community = cs[i]; break; } }
+    var st = document.getElementById('hStatus');
+    if(st) st.textContent = (ghToken() ? '云端 · ' : '') + ((DB.community && DB.community.name) || '');
+    render();
+  };
 }
 
 function renderStats(){
-  var pending = cur('feedbacks').filter(function(f){ return f.status === 'pending'; }).length;
+  var pending = cur('feedbacks').filter(isPending).length;
   $('#stats').innerHTML =
     stat(cur('posts').length, '社区内容') +
     stat(cur('tasks').length, '通知任务') +
@@ -347,6 +389,7 @@ function render(){
   if(TAB === 'posts')       box.innerHTML = listPosts();
   else if(TAB === 'tasks')  box.innerHTML = listTasks();
   else if(TAB === 'places') box.innerHTML = listPlaces();
+  else if(TAB === 'keys')   box.innerHTML = listKeys();
   else                      box.innerHTML = listFeedbacks();
 }
 
@@ -364,13 +407,13 @@ function listPosts(){
     return '<div class="item">' +
       '<div class="meta">' +
         (p.pinned ? '<span class="tag orange">置顶</span>' : '') +
-        '<span>' + esc(p.createdAt||'') + '</span>' +
+        '<span>' + esc(ftime(p.createdAt)) + '</span>' +
       '</div>' +
       '<h3>' + esc(p.title) + '</h3>' +
       '<p>' + esc((p.content||'').slice(0,120)) + ((p.content||'').length>120?'…':'') + '</p>' +
       '<div class="ops">' +
-        '<button class="btn ghost sm" data-act="post-edit" data-id="' + p.id + '">编辑</button>' +
-        '<button class="btn danger sm" data-act="post-del" data-id="' + p.id + '">删除</button>' +
+        '<button class="btn ghost sm" data-act="post-edit" data-id="' + esc(rid(p)) + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="post-del" data-id="' + esc(rid(p)) + '">删除</button>' +
       '</div></div>';
   }).join('');
   return h;
@@ -382,14 +425,14 @@ function listTasks(){
   if(!ts.length) return h + '<div class="empty">还没有通知</div>';
   h += ts.map(function(t){
     return '<div class="item">' +
-      '<div class="meta"><span class="tag">' + esc(t.type||'通知') + '</span>' +
+      '<div class="meta"><span class="tag">' + esc(typeLabel(t.type)) + '</span>' +
         (t.deadline ? '<span>截止 ' + esc(t.deadline) + '</span>' : '') +
-        '<span>' + esc(t.createdAt||'') + '</span></div>' +
+        '<span>' + esc(ftime(t.createdAt)) + '</span></div>' +
       '<h3>' + esc(t.title) + '</h3>' +
       '<p>' + esc((t.content||'').slice(0,120)) + '</p>' +
       '<div class="ops">' +
-        '<button class="btn ghost sm" data-act="task-edit" data-id="' + t.id + '">编辑</button>' +
-        '<button class="btn danger sm" data-act="task-del" data-id="' + t.id + '">删除</button>' +
+        '<button class="btn ghost sm" data-act="task-edit" data-id="' + esc(rid(t)) + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="task-del" data-id="' + esc(rid(t)) + '">删除</button>' +
       '</div></div>';
   }).join('');
   return h;
@@ -400,14 +443,16 @@ function listPlaces(){
   var pls = cur('places');
   if(!pls.length) return h + '<div class="empty">还没有点位</div>';
   h += pls.map(function(pl){
+    var la = (pl.latitude != null ? pl.latitude : pl.lat);
+    var lo = (pl.longitude != null ? pl.longitude : pl.lng);
     return '<div class="item">' +
       '<div class="meta"><span class="tag green">' + esc(pl.category||'其他') + '</span>' +
-        '<span>' + Number(pl.lat).toFixed(4) + ', ' + Number(pl.lng).toFixed(4) + '</span></div>' +
+        '<span>' + Number(la).toFixed(4) + ', ' + Number(lo).toFixed(4) + '</span></div>' +
       '<h3>' + esc(pl.name) + '</h3>' +
-      '<p>' + esc(pl.desc||'') + '</p>' +
+      '<p>' + esc(pl.desc||pl.address||'') + '</p>' +
       '<div class="ops">' +
-        '<button class="btn ghost sm" data-act="place-edit" data-id="' + pl.id + '">编辑</button>' +
-        '<button class="btn danger sm" data-act="place-del" data-id="' + pl.id + '">删除</button>' +
+        '<button class="btn ghost sm" data-act="place-edit" data-id="' + esc(rid(pl)) + '">编辑</button>' +
+        '<button class="btn danger sm" data-act="place-del" data-id="' + esc(rid(pl)) + '">删除</button>' +
       '</div></div>';
   }).join('');
   return h;
@@ -416,8 +461,8 @@ function listPlaces(){
 function listFeedbacks(){
   var h = head('居民反馈', '', '');
   var fbs = cur('feedbacks');
-  var pend = fbs.filter(function(f){ return f.status === 'pending'; });
-  var done = fbs.filter(function(f){ return f.status !== 'pending'; });
+  var pend = fbs.filter(isPending);
+  var done = fbs.filter(function(f){ return !isPending(f); });
   if(!fbs.length) return h + '<div class="empty">还没有反馈</div>';
   h += pend.map(function(f){ return fbItem(f, true); }).join('');
   h += done.map(function(f){ return fbItem(f, false); }).join('');
@@ -425,19 +470,42 @@ function listFeedbacks(){
 }
 
 function fbItem(f, isPending){
+  var cat = f.category || f.type || '反馈';
+  var author = f.anonymous ? '匿名居民' : (f.userName || f.author || '匿名居民');
   return '<div class="item">' +
     '<div class="meta">' +
       '<span class="tag ' + (isPending?'orange':'green') + '">' + (isPending?'待处理':'已办结') + '</span>' +
-      '<span class="tag">' + esc(f.type||'反馈') + '</span>' +
-      '<span>' + esc(f.createdAt||'') + '</span>' +
+      '<span class="tag">' + esc(cat) + '</span>' +
+      '<span>' + esc(ftime(f.createdAt)) + '</span>' +
     '</div>' +
     '<p>' + esc(f.content) + '</p>' +
-    '<div class="meta">' + esc(f.author||'匿名') + '</div>' +
-    (f.reply ? '<div style="background:#f4f8f0;border-left:3px solid var(--accent);padding:10px 12px;border-radius:8px;margin:8px 0"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">社区回复 ' + esc(f.repliedAt||'') + '</div>' + esc(f.reply) + '</div>' : '') +
+    '<div class="meta">' + esc(author) + '</div>' +
+    (f.reply ? '<div style="background:#f4f8f0;border-left:3px solid var(--accent);padding:10px 12px;border-radius:8px;margin:8px 0"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">社区回复 ' + esc(ftime(f.repliedAt)) + '</div>' + esc(f.reply) + '</div>' : '') +
     '<div class="ops">' +
-      '<button class="btn ghost sm" data-act="fb-reply" data-id="' + f.id + '">' + (f.reply?'改回复':'回复') + '</button>' +
-      (isPending ? '<button class="btn sm" data-act="fb-close" data-id="' + f.id + '">标记办结</button>' : '') +
+      '<button class="btn ghost sm" data-act="fb-reply" data-id="' + esc(rid(f)) + '">' + (f.reply?'改回复':'回复') + '</button>' +
+      (isPending ? '<button class="btn sm" data-act="fb-close" data-id="' + esc(rid(f)) + '">标记办结</button>' : '') +
     '</div></div>';
+}
+
+function listKeys(){
+  var cs = (DB && DB.communities) || [];
+  var ks = (DB && DB.keys) || [];
+  var h = head('社区密钥', '', '');
+  h += '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">居民进入社区小程序、用这里查到的密钥登录管理端都用这一串。改一个就作废旧的，记得通知人。</div>';
+  if(!cs.length) return h + '<div class="empty">还没有社区</div>';
+  h += cs.map(function(c){
+    var id = rid(c);
+    var k = null;
+    for(var i=0;i<ks.length;i++){ if(ks[i] && ks[i].communityId === id){ k = ks[i]; break; } }
+    return '<div class="item">' +
+      '<div class="meta"><span class="tag green">' + esc(c.name || id) + '</span><span>' + esc(id) + '</span></div>' +
+      '<div style="font-size:28px;font-family:ui-monospace,Menlo,Consolas,monospace;letter-spacing:3px;margin:8px 0;font-weight:600">' + esc(k ? k.key : '（尚未生成）') + '</div>' +
+      '<div class="ops">' +
+        (k ? '<button class="btn sm" data-act="key-copy" data-key="' + esc(k.key) + '">复制密钥</button>' : '') +
+        '<button class="btn ghost sm" data-act="key-reset" data-cid="' + esc(id) + '">' + (k ? '重新生成' : '生成密钥') + '</button>' +
+      '</div></div>';
+  }).join('');
+  return h;
 }
 
 /* ---------- 弹层 ---------- */
@@ -474,9 +542,15 @@ function formPost(p){
 }
 function formTask(t){
   t = t || {};
+  var curType = t.type;
+  if(TASK_TYPE[curType]) { /* already code */ }
+  else if(curType === '通知') curType = 'notice';
+  else if(curType === '任务') curType = 'task';
+  else if(curType === '问卷') curType = 'survey';
+  if(!curType) curType = 'notice';
   return '<label class="f">类型</label>' +
     '<select id="f_type">' +
-      ['通知','任务','问卷'].map(function(x){ return '<option' + (t.type===x?' selected':'') + '>' + x + '</option>'; }).join('') +
+      ['notice','task','survey'].map(function(x){ return '<option value="' + x + '"' + (curType===x?' selected':'') + '>' + TASK_TYPE[x] + '</option>'; }).join('') +
     '</select><div style="height:12px"></div>' +
     '<label class="f">标题</label><input id="f_title" type="text" value="' + esc(t.title||'') + '" placeholder="比如：本周六上午停水检修通知">' +
     '<div style="height:12px"></div>' +
@@ -486,17 +560,19 @@ function formTask(t){
 }
 function formPlace(pl){
   pl = pl || {};
+  var la = (pl.latitude != null ? pl.latitude : pl.lat);
+  var lo = (pl.longitude != null ? pl.longitude : pl.lng);
   return '<label class="f">名称</label><input id="f_name" type="text" value="' + esc(pl.name||'') + '" placeholder="比如：社区食堂">' +
     '<div style="height:12px"></div>' +
     '<label class="f">分类</label>' +
     '<select id="f_category">' +
       ['办事','活动','餐饮','运动','生活','其他'].map(function(x){ return '<option' + (pl.category===x?' selected':'') + '>' + x + '</option>'; }).join('') +
     '</select><div style="height:12px"></div>' +
-    '<label class="f">位置说明</label><input id="f_desc" type="text" value="' + esc(pl.desc||'') + '" placeholder="比如：3 号楼一层">' +
+    '<label class="f">位置说明</label><input id="f_desc" type="text" value="' + esc(pl.desc||pl.address||'') + '" placeholder="比如：3 号楼一层">' +
     '<div style="height:12px"></div>' +
     '<div class="row two">' +
-      '<div><label class="f">纬度</label><input id="f_lat" type="text" value="' + (pl.lat||30.5728) + '"></div>' +
-      '<div><label class="f">经度</label><input id="f_lng" type="text" value="' + (pl.lng||114.3612) + '"></div>' +
+      '<div><label class="f">纬度</label><input id="f_lat" type="text" value="' + (la||30.5728) + '"></div>' +
+      '<div><label class="f">经度</label><input id="f_lng" type="text" value="' + (lo||114.3612) + '"></div>' +
     '</div>';
 }
 
@@ -518,13 +594,13 @@ document.addEventListener('click', function(e){
       var t = $('#f_title').value.trim();
       var c = $('#f_content').value.trim();
       if(!t){ toast('标题不能为空'); return; }
-      DB.posts.unshift({ id:uid('p'), communityId:CFG.cid, title:t, content:c, author:'社区管理员',
-        pinned: $('#f_pinned').checked, createdAt: nowStr() });
+      DB.posts.unshift({ _id:uid('p'), communityId:CFG.cid, title:t, content:c, images:[], author:'社区管理员',
+        pinned: $('#f_pinned').checked, views:0, likes:[], createdAt: Date.now() });
       saveDB(); closeSheet(); render(); toast('已发布');
     });
   }
   if(act === 'post-edit'){
-    var p = DB.posts.find(function(x){ return x.id === id; });
+    var p = DB.posts.find(function(x){ return rid(x) === id; });
     if(!p) return;
     sheetWrap('编辑内容', formPost(p), function(){
       p.title = $('#f_title').value.trim();
@@ -536,7 +612,7 @@ document.addEventListener('click', function(e){
   }
   if(act === 'post-del'){
     if(!confirm('确定删除这条内容？')) return;
-    DB.posts = DB.posts.filter(function(x){ return x.id !== id; });
+    DB.posts = DB.posts.filter(function(x){ return rid(x) !== id; });
     saveDB(); render(); toast('已删除');
   }
 
@@ -544,14 +620,14 @@ document.addEventListener('click', function(e){
     sheetWrap('发一条通知', formTask(), function(){
       var t = $('#f_title').value.trim();
       if(!t){ toast('标题不能为空'); return; }
-      DB.tasks.unshift({ id:uid('t'), communityId:CFG.cid, type:$('#f_type').value, title:t,
+      DB.tasks.unshift({ _id:uid('t'), communityId:CFG.cid, type:$('#f_type').value, title:t,
         content:$('#f_content').value.trim(), deadline:$('#f_deadline').value.trim(),
-        createdAt: nowStr() });
+        survey:null, published:true, createdAt: Date.now() });
       saveDB(); closeSheet(); render(); toast('已发布');
     });
   }
   if(act === 'task-edit'){
-    var tk = DB.tasks.find(function(x){ return x.id === id; });
+    var tk = DB.tasks.find(function(x){ return rid(x) === id; });
     if(!tk) return;
     sheetWrap('编辑通知', formTask(tk), function(){
       tk.type = $('#f_type').value;
@@ -564,7 +640,7 @@ document.addEventListener('click', function(e){
   }
   if(act === 'task-del'){
     if(!confirm('确定删除这条通知？')) return;
-    DB.tasks = DB.tasks.filter(function(x){ return x.id !== id; });
+    DB.tasks = DB.tasks.filter(function(x){ return rid(x) !== id; });
     saveDB(); render(); toast('已删除');
   }
 
@@ -572,51 +648,80 @@ document.addEventListener('click', function(e){
     sheetWrap('新增点位', formPlace(), function(){
       var n = $('#f_name').value.trim();
       if(!n){ toast('名称不能为空'); return; }
-      DB.places.push({ id:uid('pl'), communityId:CFG.cid, name:n, category:$('#f_category').value,
-        desc:$('#f_desc').value.trim(),
-        lat:parseFloat($('#f_lat').value)||30.5728,
-        lng:parseFloat($('#f_lng').value)||114.3612 });
+      DB.places.push({ _id:uid('pl'), communityId:CFG.cid, name:n, category:$('#f_category').value,
+        desc:$('#f_desc').value.trim(), address:$('#f_desc').value.trim(),
+        latitude:parseFloat($('#f_lat').value)||30.5728,
+        longitude:parseFloat($('#f_lng').value)||114.3612, images:[] });
       saveDB(); closeSheet(); render(); toast('已添加');
     });
   }
   if(act === 'place-edit'){
-    var pl = DB.places.find(function(x){ return x.id === id; });
+    var pl = DB.places.find(function(x){ return rid(x) === id; });
     if(!pl) return;
     sheetWrap('编辑点位', formPlace(pl), function(){
       pl.name = $('#f_name').value.trim();
       pl.category = $('#f_category').value;
       pl.desc = $('#f_desc').value.trim();
-      pl.lat = parseFloat($('#f_lat').value)||pl.lat;
-      pl.lng = parseFloat($('#f_lng').value)||pl.lng;
+      pl.latitude = parseFloat($('#f_lat').value)||pl.latitude||pl.lat;
+      pl.longitude = parseFloat($('#f_lng').value)||pl.longitude||pl.lng;
       if(!pl.name){ toast('名称不能为空'); return; }
       saveDB(); closeSheet(); render(); toast('已保存');
     });
   }
   if(act === 'place-del'){
     if(!confirm('确定删除这个点位？')) return;
-    DB.places = DB.places.filter(function(x){ return x.id !== id; });
+    DB.places = DB.places.filter(function(x){ return rid(x) !== id; });
     saveDB(); render(); toast('已删除');
   }
 
   if(act === 'fb-reply'){
-    var fb = DB.feedbacks.find(function(x){ return x.id === id; });
+    var fb = DB.feedbacks.find(function(x){ return rid(x) === id; });
     if(!fb) return;
     sheetWrap('回复居民', '<label class="f">回复内容</label><textarea id="f_reply" placeholder="说明处理结果，或解释为什么这样处理">' + esc(fb.reply||'') + '</textarea>', function(){
       fb.reply = $('#f_reply').value.trim();
       fb.repliedAt = nowStr().slice(0,10);
       if(!fb.reply){ toast('回复不能为空'); return; }
-      if(fb.status === 'pending') fb.status = 'replied';
+      if(isPending(fb)) fb.status = 'replied';
       saveDB(); closeSheet(); render(); toast('已回复');
     });
   }
   if(act === 'fb-close'){
-    var fc = DB.feedbacks.find(function(x){ return x.id === id; });
+    var fc = DB.feedbacks.find(function(x){ return rid(x) === id; });
     if(!fc) return;
     fc.status = 'closed';
     fc.repliedAt = fc.repliedAt || nowStr().slice(0,10);
     saveDB(); render(); toast('已标记办结');
   }
+
+  if(act === 'key-copy'){
+    var kv = el.getAttribute('data-key') || '';
+    copyText(kv);
+    return;
+  }
+  if(act === 'key-reset'){
+    var kcid = el.getAttribute('data-cid');
+    var cc = (DB.communities || []).find(function(c){ return rid(c) === kcid; });
+    var cname = cc ? (cc.name || kcid) : kcid;
+    if(!confirm('给「' + cname + '」重新生成密钥？旧密钥会立刻作废。')) return;
+    var nk = genKey();
+    if(!DB.keys) DB.keys = [];
+    var hit = null;
+    for(var ki=0; ki<DB.keys.length; ki++){ if(DB.keys[ki] && DB.keys[ki].communityId === kcid){ hit = DB.keys[ki]; break; } }
+    if(hit){ hit.key = nk; }
+    else { DB.keys.push({ _id: 'k_' + Date.now(), communityId: kcid, key: nk }); }
+    saveDB(); render(); toast('新密钥：' + nk);
+    return;
+  }
 });
+function copyText(s){
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(s).then(function(){ toast('已复制：' + s); }, function(){ toast('复制失败，请手动记下：' + s); });
+  } else {
+    var ta = document.createElement('textarea'); ta.value = s; document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); toast('已复制：' + s); }catch(e){ toast('复制失败，请手动记下：' + s); }
+    document.body.removeChild(ta);
+  }
+}
 
 $('#mask').addEventListener('click', closeSheet);
 
@@ -632,12 +737,40 @@ $('#tabs').addEventListener('click', function(e){
 $('#btnLogin').addEventListener('click', function(){
   var v = $('#pw').value.trim();
   if(!v){ $('#loginHint').textContent = '请输入密钥'; return; }
-  if(v !== CFG.pass){
-    $('#loginHint').textContent = '密钥不对，请核对';
-    return;
+  var btn = $('#btnLogin');
+  btn.disabled = true;
+  $('#loginHint').textContent = '正在核对密钥…';
+  function check(){
+    var k = normKey(v);
+    var ks = (DB && DB.keys) || [];
+    var hit = null;
+    for(var i=0;i<ks.length;i++){ if(ks[i] && normKey(ks[i].key) === k && k){ hit = ks[i]; break; } }
+    if(hit){
+      var cid = hit.communityId || '';
+      CFG.cid = cid; saveCid();
+      var cs = (DB && DB.communities) || [];
+      for(var j=0;j<cs.length;j++){ if(rid(cs[j]) === cid){ DB.community = cs[j]; break; } }
+      sessionStorage.setItem('aw_auth', '1');
+      btn.disabled = false;
+      $('#loginHint').textContent = '';
+      enterApp();
+      return;
+    }
+    if(v === CFG.pass){
+      sessionStorage.setItem('aw_auth', '1');
+      btn.disabled = false;
+      $('#loginHint').textContent = '';
+      enterApp();
+      return;
+    }
+    btn.disabled = false;
+    $('#loginHint').textContent = '密钥不对，请核对（注意别把 0 和 O 看混）';
   }
-  sessionStorage.setItem('aw_auth', '1');
-  enterApp();
+  if(ghToken()){
+    ghPull().then(check, check);
+  } else {
+    check();
+  }
 });
 $('#pw').addEventListener('keydown', function(e){
   if(e.key === 'Enter') $('#btnLogin').click();
