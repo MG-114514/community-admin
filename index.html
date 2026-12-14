@@ -184,6 +184,65 @@ function nowStr(){
 /* ---------- 数据层 ---------- */
 var DB = null;
 var MODE = 'local';
+/* ---------- GitHub 云端同步 ---------- */
+var GH = { owner:'MG-114514', repo:'community-admin', path:'data.json', timer:null, lastPush:0 };
+function ghToken(){ try{ return localStorage.getItem('gh_token') || ''; }catch(e){ return ''; } }
+function ghHead(extra){
+  var h = { 'Authorization':'token ' + ghToken(), 'Accept':'application/vnd.github+json' };
+  if(extra) for(var k in extra) h[k] = extra[k];
+  return h;
+}
+function ghUrl(){ return 'https://api.github.com/repos/' + GH.owner + '/' + GH.repo + '/contents/' + GH.path; }
+function b64dec(x){ return decodeURIComponent(escape(atob(String(x).replace(/\s/g,'')))); }
+function b64enc(x){ return btoa(unescape(encodeURIComponent(x))); }
+
+function ghPull(){
+  if(!ghToken()) return Promise.resolve(false);
+  return fetch(ghUrl() + '?t=' + Date.now(), { headers: ghHead(), cache:'no-store' })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(j){
+      if(!j || !j.content) return false;
+      var d = JSON.parse(b64dec(j.content));
+      if(!d || !d.posts) return false;
+      DB = {
+        community: (d.communities && d.communities[0]) || DB.community || SEED.community,
+        posts: d.posts || [], tasks: d.tasks || [],
+        places: d.places || [], feedbacks: d.feedbacks || []
+      };
+      try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){}
+      render();
+      var st = document.getElementById('hStatus');
+      if(st) st.textContent = '云端 · ' + ((DB.community && DB.community.name) || '');
+      return true;
+    })
+    .catch(function(){ return false; });
+}
+
+function ghPush(){
+  if(!ghToken()) return Promise.resolve(false);
+  var payload = {
+    updatedAt: new Date().toISOString(),
+    communities: [DB.community],
+    posts: DB.posts, tasks: DB.tasks, places: DB.places, feedbacks: DB.feedbacks
+  };
+  var body = b64enc(JSON.stringify(payload));
+  return fetch(ghUrl(), { headers: ghHead() })
+    .then(function(r){ return r.ok ? r.json() : null; })
+    .then(function(cur){
+      var req = { message:'update from web', content: body };
+      if(cur && cur.sha) req.sha = cur.sha;
+      return fetch(ghUrl(), { method:'PUT', headers: ghHead({'Content-Type':'application/json'}), body: JSON.stringify(req) });
+    })
+    .then(function(r){ return r.ok; })
+    .catch(function(){ return false; });
+}
+
+function ghStart(){
+  if(!ghToken()) return;
+  ghPull();
+  if(GH.timer) clearInterval(GH.timer);
+  GH.timer = setInterval(function(){ if(!document.hidden) ghPull(); }, 8000);
+}
 
 var SEED = {
   community: { id:'c_donghu', name:'东湖社区', intro:'三十年的老邻居，和正在长大的孩子' },
@@ -222,6 +281,10 @@ function loadDB(){
 }
 function saveDB(){
   try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('本地保存失败，可能空间已满'); }
+  if(ghToken()){
+    var t = Date.now();
+    if(t - GH.lastPush > 1500){ GH.lastPush = t; ghPush(); }
+  }
 }
 function resetSeed(){
   DB = JSON.parse(JSON.stringify(SEED));
@@ -547,12 +610,14 @@ function enterApp(){
   $('#viewApp').hidden = false;
   $('#hStatus').textContent = '已登录 · ' + (DB.community && DB.community.name || '');
   render();
+  ghStart();
 }
 
 /* ---------- 启动 ---------- */
 loadDB();
 if(!DB.community) DB.community = SEED.community;
 $('#modeLabel').textContent = '本地（浏览器存储）';
+if(ghToken()) $('#modeLabel').textContent = '云端（GitHub 同步）';
 if(sessionStorage.getItem('aw_auth') === '1') enterApp();
 
 window.__admin = { DB: function(){ return DB; }, resetSeed: resetSeed, saveDB: saveDB };
