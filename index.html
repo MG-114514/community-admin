@@ -151,6 +151,7 @@ nav.tabs button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
 
+<script src="file:///C:/Users/16670/.dsh/worlds/default/room/admin-sync-token.js"></script>
 <script>
 (function(){
 'use strict';
@@ -212,7 +213,7 @@ var DB = null;
 var MODE = 'local';
 /* ---------- GitHub 云端同步 ---------- */
 var GH = { owner:'MG-114514', repo:'community-admin', path:'data.json', timer:null, lastPush:0 };
-function ghToken(){ try{ return localStorage.getItem('gh_token') || ''; }catch(e){ return ''; } }
+function ghToken(){ try{ return localStorage.getItem('gh_token') || window.__GH_TOKEN__ || ''; }catch(e){ return window.__GH_TOKEN__ || ''; } }
 function ghHead(extra){
   var h = { 'Authorization':'token ' + ghToken(), 'Accept':'application/vnd.github+json' };
   if(extra) for(var k in extra) h[k] = extra[k];
