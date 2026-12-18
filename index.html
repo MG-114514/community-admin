@@ -139,14 +139,6 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
       <div class="hint" id="loginHint" role="status"></div>
       <div class="hint">试用期账号只保存在这台设备的浏览器里；登录后刷新页面不用重新输入，关闭这个标签页后下次需要重新登录。</div>
       <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">登录 / 注册并进入</button></div>
-      <div class="hint" style="margin-top:14px;text-align:center">已有社区密钥？<a href="javascript:;" id="lnkKeyLogin" style="color:var(--accent);font-weight:600">用社区密钥登录</a></div>
-      <div id="keyLoginBox" hidden style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
-        <label class="f" for="keyInput">社区密钥</label>
-        <div class="pwrow">
-          <input id="keyInput" type="password" placeholder="8 位字母数字（大小写、空格都不用管）" autocomplete="off" aria-label="社区密钥">
-          <button class="btn ghost" type="button" id="btnKeyLogin">用密钥进入</button>
-        </div>
-      </div>
     </div>
   </section>
 
@@ -158,7 +150,7 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
       <button class="btn ghost sm" id="btnSyncCfg">连接设置</button>
       <span>社区：</span>
       <select id="cid" aria-label="选择社区" style="padding:8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:14px;min-height:44px"></select>
-      <button class="btn ghost sm" data-act="community-add" style="white-space:nowrap">＋ 新建社区</button>
+      <button class="btn ghost sm" data-act="community-add" style="white-space:nowrap">＋ 创建社区</button>
       <button class="btn ghost sm" id="btnLogout" style="margin-left:auto">退出登录</button>
     </div>
     <div class="searchbar"><input id="searchBox" type="text" placeholder="搜索当前列表：输入标题、内容或姓名" aria-label="搜索当前列表"></div>
@@ -491,21 +483,61 @@ function cur(col){
   return arr.filter(function(x){ return !x.communityId || x.communityId === CFG.cid; });
 }
 function saveCid(){ try{ localStorage.setItem('aw_cid', CFG.cid || ''); }catch(e){} }
+
+/* ---------- 我的社区：当前账号已输入过密钥、可以管理的社区 ---------- */
+var MY_COMMS_KEY = 'aw_my_comms_v1';
+function myCommsMap(){
+  try{ var v = JSON.parse(localStorage.getItem(MY_COMMS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }catch(e){ return {}; }
+}
+function currentAccount(){ return ssGet('aw_account') || ''; }
+function myCommIds(){
+  var m = myCommsMap();
+  var arr = (m[currentAccount()] || []).slice();
+  var cs = (DB && DB.communities) || [];
+  var ids = cs.map(function(c){ return rid(c); });
+  return arr.filter(function(id){ return ids.indexOf(id) >= 0; });
+}
+function saveMyCommIds(arr){
+  var m = myCommsMap();
+  m[currentAccount()] = arr;
+  try{ localStorage.setItem(MY_COMMS_KEY, JSON.stringify(m)); }catch(e){}
+}
+function addMyComm(cid){
+  if(!cid) return;
+  var arr = myCommIds();
+  if(arr.indexOf(cid) < 0){ arr.push(cid); saveMyCommIds(arr); }
+}
+function myComms(){
+  var ids = myCommIds();
+  return ((DB && DB.communities) || []).filter(function(c){ return ids.indexOf(rid(c)) >= 0; });
+}
+function setCurrentCommunity(cid){
+  var cs = (DB && DB.communities) || [];
+  for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === cid){ DB.community = cs[i]; return cs[i]; } }
+  return null;
+}
 function fillCid(){
   var sel = document.getElementById('cid');
   if(!sel) return;
-  var cs = (DB && DB.communities) || [];
-  if(!cs.length){ sel.innerHTML = '<option>（无）</option>'; return; }
-  var ids = cs.map(function(c){ return c.id || c._id; });
-  if(!CFG.cid || ids.indexOf(CFG.cid) < 0) CFG.cid = ids[0];
+  var cs = myComms();
+  if(!cs.length){
+    CFG.cid = '';
+    sel.innerHTML = '<option value="">还没有社区，请点右边「＋ 创建社区」或输入密钥</option>';
+    sel.onchange = null;
+    return;
+  }
+  var ids = cs.map(function(c){ return rid(c); });
+  if(!CFG.cid || ids.indexOf(CFG.cid) < 0){ CFG.cid = ids[0]; saveCid(); }
+  setCurrentCommunity(CFG.cid);
   sel.innerHTML = cs.map(function(c){
-    var id = c.id || c._id;
+    var id = rid(c);
     return '<option value="' + esc(id) + '">' + esc(c.name || id) + '</option>';
-  }).join('');
+  }).join('') + '<option value="__add__">＋ 新增社区（输入社区密钥）</option>';
   sel.value = CFG.cid;
   sel.onchange = function(){
+    if(sel.value === '__add__'){ sel.value = CFG.cid; openCommKey(); return; }
     CFG.cid = sel.value; saveCid();
-    for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === CFG.cid){ DB.community = cs[i]; break; } }
+    setCurrentCommunity(CFG.cid);
     var st = document.getElementById('hStatus');
     if(st) st.textContent = authLabel();
     render();
@@ -526,8 +558,21 @@ function stat(n, label){
 
 function render(){
   fillCid();
-  renderStats();
   var box = $('#panel');
+  if(!myComms().length){
+    $('#stats').innerHTML = stat(0, '社区内容') + stat(0, '通知任务') + stat(0, '社区地图') + stat(0, '待处理反馈');
+    box.innerHTML =
+      '<div class="card" style="text-align:center;padding:28px 18px">' +
+        '<h2 style="margin:0 0 8px;font-size:18px">还没有可管理的社区</h2>' +
+        '<p style="color:var(--muted);font-size:14px;margin:0 0 18px">输入社区密钥加入你的社区；还没有社区的话，可以直接创建一个新的。</p>' +
+        '<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">' +
+          '<button class="btn" data-act="comm-key">输入社区密钥</button>' +
+          '<button class="btn ghost" data-act="community-add">创建新社区</button>' +
+        '</div>' +
+      '</div>';
+    return;
+  }
+  renderStats();
   if(TAB === 'posts')       box.innerHTML = listPosts();
   else if(TAB === 'tasks')  box.innerHTML = listTasks();
   else if(TAB === 'places') box.innerHTML = listPlaces();
@@ -640,10 +685,10 @@ function fbImages(f){
   }).join('');
 }
 function listKeys(){
-  var cs = (DB && DB.communities) || [];
+  var cs = myComms();
   var ks = (DB && DB.keys) || [];
-  var h = head('社区密钥', '', '');
-  h += '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">社区密钥用于管理端/网页后台登录；居民端加入社区无需密钥。改一个就作废旧的，记得通知人。</div>';
+  var h = head('社区密钥', '＋ 创建社区', 'community-add');
+  h += '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">这里只显示你已经加入的社区。密钥用于把社区加入你的管理列表；居民端加入社区无需密钥。改一个就作废旧的，记得通知人。</div>';
   if(!cs.length) return h + '<div class="empty">还没有社区</div>';
   h += cs.map(function(c){
     var id = rid(c);
@@ -691,6 +736,55 @@ function sheetWrap(title, fieldsHtml, onOk){
 }
 
 /* ---------- 表单 ---------- */
+function formCommKey(){
+  return '<label class="f" for="f_commkey">社区密钥 <span class="req">*</span></label>' +
+    '<input id="f_commkey" type="text" placeholder="输入 8 位社区密钥（大小写、空格都不用管）" autocomplete="off">' +
+    '<div class="hint">密钥正确的话，这个社区就会出现在左上角的「社区」切换列表里。</div>';
+}
+function openCommKey(){
+  sheetWrap('新增社区 · 输入社区密钥', formCommKey(), function(){
+    var inp = $('#f_commkey');
+    var v = (inp && inp.value || '').trim();
+    if(!v){ toast('请先输入社区密钥'); if(inp) inp.focus(); return; }
+    var btn = document.querySelector('#sheet [data-act="sheet-ok"]');
+    if(btn){ btn.disabled = true; btn.textContent = '正在核验…'; }
+    function finish(){
+      var k = normKey(v);
+      var ks = (DB && DB.keys) || [];
+      var hit = null;
+      for(var i=0;i<ks.length;i++){ if(ks[i] && normKey(ks[i].key) === k && k){ hit = ks[i]; break; } }
+      if(!hit){
+        if(btn){ btn.disabled = false; btn.textContent = '保存'; }
+        toast('密钥不对，没有找到对应的社区（注意别把 0 和 O、1 和 I 看混）', 4000);
+        if(inp){ inp.select(); inp.focus(); }
+        return;
+      }
+      var cid = hit.communityId || '';
+      var cs = (DB && DB.communities) || [];
+      var c = null;
+      for(var j=0;j<cs.length;j++){ if(rid(cs[j]) === cid){ c = cs[j]; break; } }
+      if(!c){
+        if(btn){ btn.disabled = false; btn.textContent = '保存'; }
+        toast('找到了密钥但对应的社区不存在，请稍后再试');
+        return;
+      }
+      addMyComm(cid);
+      CFG.cid = cid; saveCid();
+      DB.community = c;
+      var st = document.getElementById('hStatus');
+      if(st) st.textContent = authLabel();
+      closeSheet(); render(); toast('已添加社区：' + (c.name || cid), 3000);
+    }
+    var done = false;
+    function once(){ if(done) return; done = true; finish(); }
+    /* 先拉一次最新数据核验密钥（密钥可能刚生成/刚重置），最多等 4 秒 */
+    Promise.race([
+      ghPull(),
+      new Promise(function(r){ setTimeout(r, 4000); })
+    ]).then(once, once);
+  });
+  var f = $('#f_commkey'); if(f) f.focus();
+}
 function formCommunity(){
   return '<label class="f">社区名称 <span class="req">*</span></label><input id="f_name" type="text" placeholder="比如：xx爱好社区">' +
     '<div style="height:12px"></div>' +
@@ -758,9 +852,10 @@ document.addEventListener('click', function(e){
     if(window._sheetOk){ window._sheetOk(); }
     return;
   }
+  if(act === 'comm-key'){ openCommKey(); return; }
 
   if(act === 'community-add'){
-    sheetWrap('新建社区', formCommunity(), function(){
+    sheetWrap('创建社区', formCommunity(), function(){
       var name = $('#f_name').value.trim();
       var address = $('#f_address').value.trim();
       if(!name){ toast('社区名称不能为空'); return; }
@@ -780,8 +875,11 @@ document.addEventListener('click', function(e){
       }
       cs.push(c);
       DB.keys.push({ _id: uid('k'), communityId: cid, key: key, createdAt: Date.now() });
+      addMyComm(cid);
       CFG.cid = cid; saveCid();
       DB.community = c;
+      var stc = document.getElementById('hStatus');
+      if(stc) stc.textContent = authLabel();
       saveDB(); closeSheet(); render(); toast('已创建，密钥：' + key, 5000);
     });
   }
@@ -970,7 +1068,9 @@ function saveAwAccounts(db){
 }
 function authLabel(){
   var a = ssGet('aw_account');
-  return '已登录' + (a ? '（' + a + '）' : '') + ' · ' + ((DB.community && DB.community.name) || '');
+  var cur = null, mine = myComms();
+  for(var i=0;i<mine.length;i++){ if(rid(mine[i]) === CFG.cid){ cur = mine[i]; break; } }
+  return '已登录' + (a ? '（' + a + '）' : '') + (cur ? ' · ' + (cur.name || rid(cur)) : ' · 未选择社区');
 }
 function setLoginHint(msg, isErr){
   var hint = $('#loginHint');
@@ -1011,70 +1111,6 @@ $('#btnLogin').addEventListener('click', function(){
 });
 $('#acct').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
 $('#pw').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
-/* 备用：社区密钥登录（保留给管理员/旧方式） */
-$('#lnkKeyLogin').addEventListener('click', function(){
-  var box = $('#keyLoginBox');
-  box.hidden = !box.hidden;
-  if(!box.hidden) $('#keyInput').focus();
-});
-$('#btnKeyLogin').addEventListener('click', function(){
-  if(Date.now() < LOGIN_LOCK_UNTIL){
-    setLoginHint('输错次数太多，请等 ' + Math.ceil((LOGIN_LOCK_UNTIL - Date.now())/1000) + ' 秒再试', true);
-    return;
-  }
-  var v = $('#keyInput').value.trim();
-  if(!v){ setLoginHint('请先输入社区密钥', true); $('#keyInput').focus(); return; }
-  var btn = $('#btnKeyLogin');
-  btn.disabled = true;
-  setLoginHint('正在核对密钥…', false);
-  function check(){
-    var k = normKey(v);
-    var ks = (DB && DB.keys) || [];
-    var hit = null;
-    for(var i=0;i<ks.length;i++){ if(ks[i] && normKey(ks[i].key) === k && k){ hit = ks[i]; break; } }
-    if(hit){
-      var cid = hit.communityId || '';
-      CFG.cid = cid; saveCid();
-      var cs = (DB && DB.communities) || [];
-      for(var j=0;j<cs.length;j++){ if(rid(cs[j]) === cid){ DB.community = cs[j]; break; } }
-      LOGIN_FAILS = 0;
-      btn.disabled = false;
-      setLoginHint('', false);
-      ssSet('aw_auth', '1');
-      ssSet('aw_account', '');
-      enterApp();
-      return;
-    }
-    if(v === CFG.pass){
-      LOGIN_FAILS = 0;
-      btn.disabled = false;
-      setLoginHint('', false);
-      ssSet('aw_auth', '1');
-      ssSet('aw_account', '');
-      enterApp();
-      return;
-    }
-    btn.disabled = false;
-    LOGIN_FAILS++;
-    if(LOGIN_FAILS >= 5){
-      LOGIN_LOCK_UNTIL = Date.now() + 30000;
-      LOGIN_FAILS = 0;
-      setLoginHint('已经输错 5 次，请等 30 秒再试。', true);
-    } else {
-      setLoginHint('密钥不对，请核对（注意别把 0 和 O、1 和 I 看混），还可以试 ' + (5 - LOGIN_FAILS) + ' 次', true);
-    }
-    $('#keyInput').select();
-  }
-  var done = false;
-  function checkOnce(){ if(done) return; done = true; check(); }
-  /* 先拉一次最新数据核对密钥（密钥可能刚被重置），最多等 4 秒，拉不到就用本地数据核对 */
-  Promise.race([
-    ghPull(),
-    new Promise(function(r){ setTimeout(r, 4000); })
-  ]).then(checkOnce, checkOnce);
-});
-$('#keyInput').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnKeyLogin').click(); });
-
 function openSyncCfg(){
   var cur = ghToken();
   openSheet(
@@ -1139,6 +1175,7 @@ function enterApp(){
 }
 
 /* ---------- 启动 ---------- */
+try{ CFG.cid = localStorage.getItem('aw_cid') || ''; }catch(e){}
 loadDB();
 if(!DB.community) DB.community = SEED.community;
 function updateModeLabel(){
@@ -1157,7 +1194,7 @@ function updateModeLabel(){
   }
 }
 updateModeLabel();
-if(ssGet('aw_auth') === '1') enterApp();
+if(ssGet('aw_auth') === '1' && ssGet('aw_account')) enterApp();
 
 window.__admin = { DB: function(){ return DB; }, resetSeed: resetSeed, saveDB: saveDB };
 
