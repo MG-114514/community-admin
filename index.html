@@ -246,7 +246,11 @@ function clockStr(){
   return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
 }
 function setSyncStatus(txt){ var el = $('#syncStatus'); if(el) el.textContent = txt; }
-function isReadOnly(){ return !ghToken(); }
+function isReadOnly(){ return false; }
+/* 本机体验模式：没有连接码时，改动只保存在本机浏览器，不写云端、也不会被定时拉取冲掉 */
+var LOCAL_DIRTY_KEY = 'aw_local_dirty_v1';
+function localDirty(){ try{ return localStorage.getItem(LOCAL_DIRTY_KEY) === '1'; }catch(e){ return false; } }
+function setLocalDirty(){ try{ localStorage.setItem(LOCAL_DIRTY_KEY, '1'); }catch(e){} }
 /* 微信内置浏览器打开本地文件时，storage 可能直接抛错，统一兜底 */
 /* 登录态（aw_auth / aw_account）要跨浏览器重启保持，所以存 localStorage 而不是 sessionStorage */
 function ssGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
@@ -298,6 +302,8 @@ function b64enc(x){ return btoa(unescape(encodeURIComponent(x))); }
 function ghPull(){
   // 本地有改动还没写回云端时不拉取，避免定时拉取把刚建的社区/刚发的任务冲掉
   if(GH.pushing || GH.dirty) return Promise.resolve(false);
+  // 本机体验模式：一旦在本机改过数据，就不再被云端定时拉取覆盖
+  if(!ghToken() && localDirty()) return Promise.resolve(false);
   var ver = GH.ver || 0;
   var url, hdrs;
   if(ghToken()){
@@ -478,7 +484,8 @@ function loadDB(){
 function saveDB(){
   try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){ toast('保存失败：浏览器空间可能已满，请联系开发人员', 5000); }
   if(!ghToken()){
-    setSyncStatus('未连接：改动只存在这台电脑，不会同步到小程序');
+    setLocalDirty();
+    setSyncStatus('本机体验模式：改动只保存在这台浏览器 · ' + clockStr());
     return;
   }
   setSyncStatus('正在同步到小程序…');
@@ -1353,7 +1360,7 @@ $('#btnRegister').addEventListener('click', function(){
       if(res && res.dup){ $('#regAcct').select(); $('#regAcct').focus(); }
       return;
     }
-    finishLogin(key, res.account, res.localOnly ? '注册成功（已在本机登录）' : '注册成功并已登录');
+    finishLogin(key, res.account, res.localOnly ? '注册成功并已登录（账号保存在这台浏览器）' : '注册成功并已登录');
   });
 });
 $('#regAcct').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnRegister').click(); });
@@ -1365,7 +1372,7 @@ function openSyncCfg(){
     '<h2>连接设置</h2>' +
     '<p style="color:var(--muted);font-size:14px;margin-top:0">' +
       (cur ? '这台电脑已经连接，可以发布。换连接码时把新的粘贴进来即可。'
-           : '连接后，在这里改的内容才会同步到小程序。连接码找开发人员要，只保存在这台电脑的浏览器里，不要发给无关的人。') +
+           : '不填连接码就是本机体验模式：账号和改动只保存在这台浏览器，可以随便试；填了连接码，改动才会同步到小程序并影响线上数据。连接码找开发人员要，只保存在这台电脑的浏览器里，不要发给无关的人。') +
     '</p>' +
     '<label class="f" for="f_token">连接码</label>' +
     '<input id="f_token" type="password" placeholder="把连接码粘贴到这里" autocomplete="off">' +
@@ -1390,12 +1397,12 @@ function openSyncCfg(){
   };
   var clear = $('#btnTokenClear');
   if(clear) clear.onclick = function(){
-    if(!confirm('断开后只能查看，不能发布。确定断开？')) return;
+    if(!confirm('断开后回到本机体验模式，改动只保存在这台浏览器。确定断开？')) return;
     try{ localStorage.removeItem('gh_token'); }catch(e){}
     closeSheet();
     updateModeLabel();
-    setSyncStatus('未连接：只能查看');
-    toast('已断开连接，现在只能查看');
+    setSyncStatus('本机体验模式：改动只保存在这台浏览器 · ' + clockStr());
+    toast('已断开连接，回到本机体验模式');
   };
   var inp = $('#f_token');
   if(inp) inp.focus();
@@ -1435,11 +1442,12 @@ function updateModeLabel(){
     b.className = 'banner ok';
     b.innerHTML = '<span class="grow"><b>已连接，可以发布</b>　在这里改的内容会同步到小程序。</span>';
   } else {
-    b.className = 'banner warn';
-    b.innerHTML = '<span class="grow"><b>未连接，只能查看</b>　现在改内容不会同步到小程序，换台电脑就没了。</span>' +
-      '<button class="btn sm" type="button" id="btnBannerCfg">去连接</button>';
+    b.className = 'banner ok';
+    b.innerHTML = '<span class="grow"><b>本机体验模式 · 可以操作</b>　你注册的账号和改动只保存在这台浏览器，不会同步到小程序，也不会影响线上数据。</span>' +
+      '<button class="btn sm" type="button" id="btnBannerCfg">填写连接码</button>';
     var bb = $('#btnBannerCfg');
     if(bb) bb.onclick = function(){ openSyncCfg(); };
+    if(localDirty()) setSyncStatus('本机体验模式：改动只保存在这台浏览器 · ' + clockStr());
   }
 }
 updateModeLabel();
