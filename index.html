@@ -139,6 +139,7 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
       <div class="hint" id="loginHint" role="status"></div>
       <div class="hint">账号与密码保存在云端账号中心，同一个账号别人不能重复注册；登录后会自动显示你输入过密钥的社区。</div>
       <div class="hint">登录后，点上方「输入社区密钥」即可加入对应的社区后台；没有密钥可以点「＋ 创建社区」。</div>
+      <div class="hint" style="text-align:center">首次注册新账号需要先填写连接码 <a href="javascript:;" id="lnkConnCfg" style="color:var(--accent);font-weight:600">填写连接码</a>（已注册过的账号直接登录即可）</div>
       <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">登录 / 注册并进入</button></div>
     </div>
   </section>
@@ -175,7 +176,6 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
 
-<script src="store-config.js"></script>
 <script>
 (function(){
 'use strict';
@@ -511,14 +511,14 @@ function saveMyCommIdsFor(key, arr){
 function saveMyCommIds(arr){ saveMyCommIdsFor(currentAccount(), arr); }
 function cloudAddCommunity(cid){
   var key = currentAccount();
-  if(!key) return Promise.resolve(false);
+  if(!key) return Promise.resolve({ ok:false, error:'未登录' });
   return accountsUpdate(function(accounts){
     var acc = accounts[key];
     if(!acc) return { ok:false, error:'账号不存在，请重新登录' };
     acc.communities = acc.communities || [];
     if(acc.communities.indexOf(cid) < 0) acc.communities.push(cid);
     return { ok:true };
-  }).then(function(res){ return !!(res && res.ok); });
+  });
 }
 function addMyComm(cid){
   if(!cid) return Promise.resolve(true);
@@ -820,8 +820,11 @@ function openCommKey(){
       var st = document.getElementById('hStatus');
       if(st) st.textContent = authLabel();
       closeSheet(); render(); toast('已添加社区：' + (c.name || cid), 3000);
-      syncP.then(function(ok){
-        if(!ok) toast('已在本机加入，但同步到账号失败，换设备可能看不到', 4500);
+      syncP.then(function(res){
+        if(!res || !res.ok){
+          if(res && res.needToken) toast('已在本机加入；要先在「连接设置」填好连接码，才会同步到账号', 5000);
+          else toast('已在本机加入，但同步到账号失败，换设备可能看不到', 4500);
+        }
       });
     }
     var done = false;
@@ -930,8 +933,11 @@ document.addEventListener('click', function(e){
       var stc = document.getElementById('hStatus');
       if(stc) stc.textContent = authLabel();
       saveDB(); closeSheet(); render(); toast('已创建，密钥：' + key, 5000);
-      syncP.then(function(ok){
-        if(!ok) toast('社区已创建，但记入账号失败，换设备登录可能看不到这个社区', 4500);
+      syncP.then(function(res){
+        if(!res || !res.ok){
+          if(res && res.needToken) toast('社区已创建；要先在「连接设置」填好连接码，才会记入账号', 5000);
+          else toast('社区已创建，但记入账号失败，换设备登录可能看不到这个社区', 4500);
+        }
       });
     });
   }
@@ -1112,7 +1118,7 @@ function hashPw(str){
 }
 function hashPwFor(key, pw){ return hashPw('acct:' + key + '|' + pw); }
 function normAcct(v){ return String(v || '').trim().toLowerCase(); }
-function accountsToken(){ try{ return window.__ACCOUNTS_TOKEN__ || ''; }catch(e){ return ''; } }
+function accountsToken(){ try{ return ghToken() || ''; }catch(e){ return ''; } }
 function accountsHead(extra){
   var h = { 'Accept':'application/vnd.github+json' };
   var t = accountsToken();
@@ -1121,20 +1127,34 @@ function accountsHead(extra){
   return h;
 }
 function accountsPull(){
-  return fetch(ACCOUNTS_API + '?t=' + Date.now(), { headers: accountsHead(), cache:'no-store' })
-    .then(function(r){
-      if(r.status === 404) return { data:{ accounts:{} }, sha:null };
-      if(!r.ok) throw new Error('http' + r.status);
-      return r.json().then(function(j){
-        var d = null;
-        try{ d = JSON.parse(b64dec(j.content)); }catch(e){}
-        if(!d || typeof d !== 'object') d = { accounts:{} };
-        if(!d.accounts || typeof d.accounts !== 'object') d.accounts = {};
-        return { data:d, sha:j.sha };
+  var tk = accountsToken();
+  function viaApi(){
+    return fetch(ACCOUNTS_API + '?t=' + Date.now(), { headers: accountsHead(), cache:'no-store' })
+      .then(function(r){
+        if(r.status === 404) return { data:{ accounts:{} }, sha:null };
+        if(!r.ok) throw new Error('http' + r.status);
+        return r.json().then(function(j){
+          var d = null;
+          try{ d = JSON.parse(b64dec(j.content)); }catch(e){}
+          if(!d || typeof d !== 'object') d = { accounts:{} };
+          if(!d.accounts || typeof d.accounts !== 'object') d.accounts = {};
+          return { data:d, sha:j.sha };
+        });
       });
-    });
+  }
+  if(tk) return viaApi();
+  /* 未填写连接码：先用公开只读接口查账号，失败再退回 GitHub Pages 上的只读副本 */
+  return viaApi().catch(function(){
+    return fetch('https://mg-114514.github.io/community-admin/accounts.json?t=' + Date.now(), { cache:'no-store' })
+      .then(function(r){ if(!r.ok) throw new Error('http' + r.status); return r.json(); })
+      .then(function(d){
+        if(!d || typeof d !== 'object' || !d.accounts || typeof d.accounts !== 'object') d = { accounts:{} };
+        return { data:d, sha:null };
+      });
+  });
 }
 function accountsPut(data, sha){
+  if(!accountsToken()) return Promise.resolve(false);
   data.updatedAt = new Date().toISOString();
   var body = { message:'accounts: update', content: b64enc(JSON.stringify(data)) };
   if(sha) body.sha = sha;
@@ -1144,20 +1164,26 @@ function accountsPut(data, sha){
 }
 /* 带乐观锁重试的读改写：fn(accounts) 返回 { ok:true, save?:false, ... } 或 { ok:false, error } */
 function accountsUpdate(fn){
-  function attempt(pulled){
-    var out = fn(pulled.data.accounts);
-    if(!out || !out.ok) return Promise.resolve(out || { ok:false, error:'操作失败' });
+  function saveOrRetry(pulled, out){
     if(out.save === false) return Promise.resolve(out);
+    if(!accountsToken()) return Promise.resolve({ ok:false, error:'首次注册新账号需要先填写连接码：请点上方「填写连接码」，填好后再点一次登录', needToken:true });
     return accountsPut(pulled.data, pulled.sha).then(function(ok){
-      return ok ? out : null;
+      if(ok) return out;
+      /* 写回失败：可能有人同时在改（sha 过期），重拉一次再试 */
+      return accountsPull().then(function(p2){
+        var out2 = fn(p2.data.accounts);
+        if(!out2 || !out2.ok) return out2 || { ok:false, error:'操作失败' };
+        if(out2.save === false) return out2;
+        return accountsPut(p2.data, p2.sha).then(function(ok2){
+          return ok2 ? out2 : { ok:false, error:'账号保存失败，请检查网络后重试' };
+        });
+      });
     });
   }
-  return accountsPull().then(attempt).then(function(res){
-    if(res) return res;
-    /* 写回失败：可能有人同时在改（sha 过期），重拉一次再试 */
-    return accountsPull().then(attempt).then(function(res2){
-      return res2 || { ok:false, error:'账号保存失败，请检查网络后重试' };
-    });
+  return accountsPull().then(function(pulled){
+    var out = fn(pulled.data.accounts);
+    if(!out || !out.ok) return out || { ok:false, error:'操作失败' };
+    return saveOrRetry(pulled, out);
   }).catch(function(){
     return { ok:false, error:'连不上账号服务，请检查网络后重试' };
   });
@@ -1262,6 +1288,8 @@ function openSyncCfg(){
   if(inp) inp.focus();
 }
 $('#btnSyncCfg').addEventListener('click', openSyncCfg);
+var lnkConnCfg = document.getElementById('lnkConnCfg');
+if(lnkConnCfg) lnkConnCfg.addEventListener('click', openSyncCfg);
 $('#btnLogout').addEventListener('click', function(){
   if(!confirm('确定退出登录？')) return;
   ssDel('aw_auth');
