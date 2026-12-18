@@ -792,6 +792,7 @@ document.addEventListener('click', function(e){
       var c = $('#f_content').value.trim();
       if(!needField('#f_title','请先填写标题')) return;
       DB.posts.unshift({ _id:uid('p'), communityId:CFG.cid, title:t, content:c, images:[], author:'社区管理员',
+        authorId: 'admin_' + CFG.cid,
         pinned: $('#f_pinned').checked, views:0, likes:[], createdAt: Date.now() });
       saveDB(); closeSheet(); render(); toast('已发布');
     });
