@@ -137,7 +137,8 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
         <button class="btn ghost" type="button" id="btnEye" aria-label="显示或隐藏密码">显示</button>
       </div>
       <div class="hint" id="loginHint" role="status"></div>
-      <div class="hint">试用期账号只保存在这台设备的浏览器里；登录后刷新页面不用重新输入，关闭这个标签页后下次需要重新登录。</div>
+      <div class="hint">账号与密码保存在云端账号中心，同一个账号别人不能重复注册；登录后会自动显示你输入过密钥的社区。</div>
+      <div class="hint">登录后，点上方「输入社区密钥」即可加入对应的社区后台；没有密钥可以点「＋ 创建社区」。</div>
       <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">登录 / 注册并进入</button></div>
     </div>
   </section>
@@ -150,6 +151,7 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
       <button class="btn ghost sm" id="btnSyncCfg">连接设置</button>
       <span>社区：</span>
       <select id="cid" aria-label="选择社区" style="padding:8px;border:1px solid #d9ddd4;border-radius:7px;background:#fff;font-size:14px;min-height:44px"></select>
+      <button class="btn sm" data-act="comm-key" style="white-space:nowrap">输入社区密钥</button>
       <button class="btn ghost sm" data-act="community-add" style="white-space:nowrap">＋ 创建社区</button>
       <button class="btn ghost sm" id="btnLogout" style="margin-left:auto">退出登录</button>
     </div>
@@ -173,6 +175,7 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
 <div class="mask" id="mask"></div>
 <div class="sheet" id="sheet"></div>
 
+<script src="store-config.js"></script>
 <script>
 (function(){
 'use strict';
@@ -490,22 +493,64 @@ function myCommsMap(){
   try{ var v = JSON.parse(localStorage.getItem(MY_COMMS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }catch(e){ return {}; }
 }
 function currentAccount(){ return ssGet('aw_account') || ''; }
-function myCommIds(){
+function myCommIdsRaw(key){
   var m = myCommsMap();
-  var arr = (m[currentAccount()] || []).slice();
+  return (m[key || currentAccount()] || []).slice();
+}
+function myCommIds(){
+  var arr = myCommIdsRaw();
   var cs = (DB && DB.communities) || [];
   var ids = cs.map(function(c){ return rid(c); });
   return arr.filter(function(id){ return ids.indexOf(id) >= 0; });
 }
-function saveMyCommIds(arr){
+function saveMyCommIdsFor(key, arr){
   var m = myCommsMap();
-  m[currentAccount()] = arr;
+  m[key || currentAccount()] = arr;
   try{ localStorage.setItem(MY_COMMS_KEY, JSON.stringify(m)); }catch(e){}
 }
+function saveMyCommIds(arr){ saveMyCommIdsFor(currentAccount(), arr); }
+function cloudAddCommunity(cid){
+  var key = currentAccount();
+  if(!key) return Promise.resolve(false);
+  return accountsUpdate(function(accounts){
+    var acc = accounts[key];
+    if(!acc) return { ok:false, error:'账号不存在，请重新登录' };
+    acc.communities = acc.communities || [];
+    if(acc.communities.indexOf(cid) < 0) acc.communities.push(cid);
+    return { ok:true };
+  }).then(function(res){ return !!(res && res.ok); });
+}
 function addMyComm(cid){
-  if(!cid) return;
+  if(!cid) return Promise.resolve(true);
   var arr = myCommIds();
   if(arr.indexOf(cid) < 0){ arr.push(cid); saveMyCommIds(arr); }
+  return cloudAddCommunity(cid);
+}
+/* 登录后 / 打开页面时：以云端账号里的社区列表为准，同步到本机缓存 */
+function refreshAccountComms(){
+  var key = currentAccount();
+  if(!key) return Promise.resolve();
+  return accountsPull().then(function(res){
+    var acc = res.data.accounts[key];
+    if(!acc) return;
+    var cloudIds = (acc.communities || []).slice();
+    var local = myCommIdsRaw(key);
+    var merged = cloudIds.slice();
+    local.forEach(function(id){ if(merged.indexOf(id) < 0) merged.push(id); });
+    saveMyCommIdsFor(key, merged);
+    var st = document.getElementById('hStatus');
+    if(st) st.textContent = authLabel();
+    render();
+    if(merged.length !== cloudIds.length){
+      /* 本机有云端还没记上的，补写回云端 */
+      accountsUpdate(function(accounts){
+        var a = accounts[key];
+        if(!a) return { ok:false, error:'账号不存在' };
+        a.communities = merged;
+        return { ok:true };
+      });
+    }
+  }).catch(function(){});
 }
 function myComms(){
   var ids = myCommIds();
@@ -689,6 +734,7 @@ function listKeys(){
   var ks = (DB && DB.keys) || [];
   var h = head('社区密钥', '＋ 创建社区', 'community-add');
   h += '<div style="font-size:13px;color:var(--muted);margin-bottom:12px">这里只显示你已经加入的社区。密钥用于把社区加入你的管理列表；居民端加入社区无需密钥。改一个就作废旧的，记得通知人。</div>';
+  h += '<div style="margin-bottom:12px"><button class="btn sm" data-act="comm-key">输入社区密钥，加入社区</button></div>';
   if(!cs.length) return h + '<div class="empty">还没有社区</div>';
   h += cs.map(function(c){
     var id = rid(c);
@@ -768,12 +814,15 @@ function openCommKey(){
         toast('找到了密钥但对应的社区不存在，请稍后再试');
         return;
       }
-      addMyComm(cid);
+      var syncP = addMyComm(cid);
       CFG.cid = cid; saveCid();
       DB.community = c;
       var st = document.getElementById('hStatus');
       if(st) st.textContent = authLabel();
       closeSheet(); render(); toast('已添加社区：' + (c.name || cid), 3000);
+      syncP.then(function(ok){
+        if(!ok) toast('已在本机加入，但同步到账号失败，换设备可能看不到', 4500);
+      });
     }
     var done = false;
     function once(){ if(done) return; done = true; finish(); }
@@ -875,12 +924,15 @@ document.addEventListener('click', function(e){
       }
       cs.push(c);
       DB.keys.push({ _id: uid('k'), communityId: cid, key: key, createdAt: Date.now() });
-      addMyComm(cid);
+      var syncP = addMyComm(cid);
       CFG.cid = cid; saveCid();
       DB.community = c;
       var stc = document.getElementById('hStatus');
       if(stc) stc.textContent = authLabel();
       saveDB(); closeSheet(); render(); toast('已创建，密钥：' + key, 5000);
+      syncP.then(function(ok){
+        if(!ok) toast('社区已创建，但记入账号失败，换设备登录可能看不到这个社区', 4500);
+      });
     });
   }
 
@@ -1045,11 +1097,10 @@ $('#tabs').addEventListener('click', function(e){
   render();
 });
 
-/* ---------- 登录 ---------- */
-var LOGIN_FAILS = 0, LOGIN_LOCK_UNTIL = 0;
-var ACCOUNT_KEY = 'aw_accounts_v1';
-/* 试用期账号：与用户端同一套规则（账号≥3 位、密码≥6 位，首次输入自动注册）。
-   注意：本地哈希只是演示级防明文，不能当正式安全方案；正式版改手机号绑定。 */
+/* ---------- 登录：云端账号中心（全局唯一账号 + 记录每个账号输入过密钥的社区） ---------- */
+var ACCOUNTS_API = 'https://api.github.com/repos/MG-114514/community-admin/contents/accounts.json';
+/* 试用期账号：账号≥3 位、密码≥6 位，首次输入自动注册；账号名全局唯一（不区分大小写）。
+   密码只保存哈希（演示级防明文），正式版改手机号绑定。 */
 function hashPw(str){
   var h1 = 5381, h2 = 52711;
   var s = 'aw_salt_' + String(str || '');
@@ -1059,12 +1110,57 @@ function hashPw(str){
   }
   return h1.toString(36) + '.' + h2.toString(36);
 }
-function awAccounts(){
-  try{ var v = JSON.parse(localStorage.getItem(ACCOUNT_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }catch(e){ return {}; }
+function hashPwFor(key, pw){ return hashPw('acct:' + key + '|' + pw); }
+function normAcct(v){ return String(v || '').trim().toLowerCase(); }
+function accountsToken(){ try{ return window.__ACCOUNTS_TOKEN__ || ''; }catch(e){ return ''; } }
+function accountsHead(extra){
+  var h = { 'Accept':'application/vnd.github+json' };
+  var t = accountsToken();
+  if(t) h['Authorization'] = 'token ' + t;
+  if(extra) for(var k in extra) h[k] = extra[k];
+  return h;
 }
-function saveAwAccounts(db){
-  try{ localStorage.setItem(ACCOUNT_KEY, JSON.stringify(db)); return true; }
-  catch(e){ toast('浏览器本地存储不可用，账号无法保存', 5000); return false; }
+function accountsPull(){
+  return fetch(ACCOUNTS_API + '?t=' + Date.now(), { headers: accountsHead(), cache:'no-store' })
+    .then(function(r){
+      if(r.status === 404) return { data:{ accounts:{} }, sha:null };
+      if(!r.ok) throw new Error('http' + r.status);
+      return r.json().then(function(j){
+        var d = null;
+        try{ d = JSON.parse(b64dec(j.content)); }catch(e){}
+        if(!d || typeof d !== 'object') d = { accounts:{} };
+        if(!d.accounts || typeof d.accounts !== 'object') d.accounts = {};
+        return { data:d, sha:j.sha };
+      });
+    });
+}
+function accountsPut(data, sha){
+  data.updatedAt = new Date().toISOString();
+  var body = { message:'accounts: update', content: b64enc(JSON.stringify(data)) };
+  if(sha) body.sha = sha;
+  return fetch(ACCOUNTS_API, { method:'PUT', headers: accountsHead({'Content-Type':'application/json'}), body: JSON.stringify(body) })
+    .then(function(r){ return r.ok; })
+    .catch(function(){ return false; });
+}
+/* 带乐观锁重试的读改写：fn(accounts) 返回 { ok:true, save?:false, ... } 或 { ok:false, error } */
+function accountsUpdate(fn){
+  function attempt(pulled){
+    var out = fn(pulled.data.accounts);
+    if(!out || !out.ok) return Promise.resolve(out || { ok:false, error:'操作失败' });
+    if(out.save === false) return Promise.resolve(out);
+    return accountsPut(pulled.data, pulled.sha).then(function(ok){
+      return ok ? out : null;
+    });
+  }
+  return accountsPull().then(attempt).then(function(res){
+    if(res) return res;
+    /* 写回失败：可能有人同时在改（sha 过期），重拉一次再试 */
+    return accountsPull().then(attempt).then(function(res2){
+      return res2 || { ok:false, error:'账号保存失败，请检查网络后重试' };
+    });
+  }).catch(function(){
+    return { ok:false, error:'连不上账号服务，请检查网络后重试' };
+  });
 }
 function authLabel(){
   var a = ssGet('aw_account');
@@ -1085,29 +1181,42 @@ $('#btnEye').addEventListener('click', function(){
   pw.focus();
 });
 $('#btnLogin').addEventListener('click', function(){
-  var acct = $('#acct').value.trim();
+  var raw = $('#acct').value.trim();
+  var key = normAcct(raw);
   var pw = $('#pw').value;
-  if(acct.length < 3){ setLoginHint('账号至少 3 位', true); $('#acct').focus(); return; }
-  if(acct.length > 20){ setLoginHint('账号最多 20 位', true); $('#acct').focus(); return; }
+  if(raw.length < 3){ setLoginHint('账号至少 3 位', true); $('#acct').focus(); return; }
+  if(raw.length > 20){ setLoginHint('账号最多 20 位', true); $('#acct').focus(); return; }
+  if(!/^[a-zA-Z0-9_\u4e00-\u9fa5]+$/.test(raw)){ setLoginHint('账号只能用字母、数字、下划线或中文', true); $('#acct').focus(); return; }
   if(pw.length < 6){ setLoginHint('密码至少 6 位', true); $('#pw').focus(); return; }
-  var db = awAccounts();
-  var ex = db[acct];
-  if(ex && ex.pw !== hashPw(pw)){
-    setLoginHint('密码不对（这个账号已经注册过了）', true);
-    $('#pw').select();
-    return;
-  }
-  if(!ex){
-    db[acct] = { pw: hashPw(pw), createdAt: Date.now() };
-    if(!saveAwAccounts(db)) return;
-    toast('已创建账号并登录', 3000);
-  } else {
-    toast('登录成功', 2000);
-  }
-  setLoginHint('', false);
-  ssSet('aw_auth', '1');
-  ssSet('aw_account', acct);
-  enterApp();
+  var btn = $('#btnLogin');
+  if(btn.disabled) return;
+  btn.disabled = true; btn.textContent = '正在核对账号…';
+  setLoginHint('正在连接账号中心…', false);
+  accountsUpdate(function(accounts){
+    var ex = accounts[key];
+    if(ex){
+      if(ex.pw !== hashPwFor(key, pw)) return { ok:false, error:'密码不对（这个账号已经被别人注册了，请核对密码或换一个账号名）' };
+      return { ok:true, save:false, account: ex };
+    }
+    var acc = { name: raw, pw: hashPwFor(key, pw), createdAt: Date.now(), communities: [] };
+    accounts[key] = acc;
+    return { ok:true, account: acc, created: true };
+  }).then(function(res){
+    btn.disabled = false; btn.textContent = '登录 / 注册并进入';
+    if(!res || !res.ok){
+      setLoginHint((res && res.error) || '登录失败，请稍后重试', true);
+      if(res && /密码/.test(res.error || '')) $('#pw').select();
+      else if(res && /账号/.test(res.error || '')) $('#acct').focus();
+      return;
+    }
+    var acc = res.account || {};
+    saveMyCommIdsFor(key, (acc.communities || []).slice());
+    setLoginHint('', false);
+    ssSet('aw_auth', '1');
+    ssSet('aw_account', key);
+    toast(res.created ? '账号已创建并登录' : '登录成功', 2200);
+    enterApp();
+  });
 });
 $('#acct').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
 $('#pw').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
@@ -1172,6 +1281,7 @@ function enterApp(){
   updateModeLabel();
   render();
   ghStart();
+  refreshAccountComms();
 }
 
 /* ---------- 启动 ---------- */
