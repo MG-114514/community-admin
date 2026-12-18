@@ -127,20 +127,39 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
   <!-- 登录 -->
   <section id="viewLogin">
     <div class="card" style="max-width:420px;margin:40px auto">
-      <h2 style="margin:0 0 6px;font-size:20px">进入管理后台</h2>
-      <p style="margin:0 0 18px;color:var(--muted);font-size:14px">输入账号和密码。第一次用的新账号会自动创建并登录（试用期）；正式版将改为手机号绑定登录。</p>
-      <label class="f" for="acct">账号</label>
-      <input id="acct" type="text" placeholder="请输入账号（至少 3 位）" autocomplete="username" aria-label="账号">
-      <label class="f" for="pw" style="margin-top:12px">密码</label>
-      <div class="pwrow">
-        <input id="pw" type="password" placeholder="请输入密码（至少 6 位）" autocomplete="current-password" aria-label="密码">
-        <button class="btn ghost" type="button" id="btnEye" aria-label="显示或隐藏密码">显示</button>
+      <h2 style="margin:0 0 6px;font-size:20px" id="loginTitle">进入管理后台</h2>
+      <p style="margin:0 0 18px;color:var(--muted);font-size:14px" id="loginSub">输入账号和密码登录；还没有账号可以点下方「注册新账号」（试用期）；正式版将改为手机号绑定登录。</p>
+
+      <div id="loginForm">
+        <label class="f" for="acct">账号</label>
+        <input id="acct" type="text" placeholder="请输入账号" autocomplete="username" aria-label="账号">
+        <label class="f" for="pw" style="margin-top:12px">密码</label>
+        <div class="pwrow">
+          <input id="pw" type="password" placeholder="请输入密码" autocomplete="current-password" aria-label="密码">
+          <button class="btn ghost" type="button" id="btnEye" aria-label="显示或隐藏密码">显示</button>
+        </div>
+        <div class="hint" id="loginHint" role="status"></div>
+        <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">登录</button></div>
+        <div class="hint" style="text-align:center;margin-top:14px">还没有账号？<a href="javascript:;" id="lnkGoReg" style="color:var(--accent);font-weight:600">注册新账号</a></div>
       </div>
-      <div class="hint" id="loginHint" role="status"></div>
-      <div class="hint">账号与密码保存在云端账号中心，同一个账号别人不能重复注册；登录后会自动显示你输入过密钥的社区。</div>
-      <div class="hint">登录后，点上方「输入社区密钥」即可加入对应的社区后台；没有密钥可以点「＋ 创建社区」。</div>
-      <div class="hint" style="text-align:center">首次注册新账号需要先填写连接码 <a href="javascript:;" id="lnkConnCfg" style="color:var(--accent);font-weight:600">填写连接码</a>（已注册过的账号直接登录即可）</div>
-      <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnLogin">登录 / 注册并进入</button></div>
+
+      <div id="regForm" hidden>
+        <label class="f" for="regAcct">账号</label>
+        <input id="regAcct" type="text" placeholder="3–20 位，字母、数字、下划线或中文" autocomplete="username" aria-label="注册账号">
+        <label class="f" for="regPw" style="margin-top:12px">密码</label>
+        <div class="pwrow">
+          <input id="regPw" type="password" placeholder="至少 6 位" autocomplete="new-password" aria-label="注册密码">
+          <button class="btn ghost" type="button" id="btnRegEye" aria-label="显示或隐藏密码">显示</button>
+        </div>
+        <label class="f" for="regPw2" style="margin-top:12px">确认密码</label>
+        <input id="regPw2" type="password" placeholder="再输入一次密码" autocomplete="new-password" aria-label="确认密码">
+        <div class="hint" id="regHint" role="status"></div>
+        <div style="margin-top:18px"><button class="btn" style="width:100%" id="btnRegister">注册账号</button></div>
+        <div class="hint" style="text-align:center;margin-top:14px">已有账号？<a href="javascript:;" id="lnkGoLogin" style="color:var(--accent);font-weight:600">返回登录</a></div>
+      </div>
+
+      <div class="hint" style="margin-top:16px">账号名全局唯一（不区分大小写），同一个账号名别人不能再注册，重复会提示「账号重复」。登录后会自动显示你输入过密钥的社区。</div>
+      <div class="hint">登录状态会记住在这台设备的浏览器里：关闭浏览器或重启电脑后再打开，仍是登录状态；要切换账号请点右上角「退出登录」。</div>
     </div>
   </section>
 
@@ -229,9 +248,10 @@ function clockStr(){
 function setSyncStatus(txt){ var el = $('#syncStatus'); if(el) el.textContent = txt; }
 function isReadOnly(){ return !ghToken(); }
 /* 微信内置浏览器打开本地文件时，storage 可能直接抛错，统一兜底 */
-function ssGet(k){ try{ return sessionStorage.getItem(k); }catch(e){ return null; } }
-function ssSet(k,v){ try{ sessionStorage.setItem(k,v); }catch(e){} }
-function ssDel(k){ try{ sessionStorage.removeItem(k); }catch(e){} }
+/* 登录态（aw_auth / aw_account）要跨浏览器重启保持，所以存 localStorage 而不是 sessionStorage */
+function ssGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+function ssSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+function ssDel(k){ try{ localStorage.removeItem(k); }catch(e){} }
 function nowStr(){
   var d = new Date();
   function p(n){ return n<10 ? '0'+n : ''+n; }
@@ -1126,65 +1146,87 @@ function accountsHead(extra){
   if(extra) for(var k in extra) h[k] = extra[k];
   return h;
 }
+/* 本机账号缓存：保存云端账号表的镜像，也保存没有连接码时在本机注册的账号。
+   读云端账号表不需要连接码；写回云端才需要连接码（没有连接码就只存本机）。 */
+var ACCOUNTS_CACHE_KEY = 'aw_accounts_cache_v1';
+function accountsCache(){
+  try{ var v = JSON.parse(localStorage.getItem(ACCOUNTS_CACHE_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }catch(e){ return {}; }
+}
+function saveAccountsCache(acc){
+  try{ localStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(acc)); }catch(e){}
+}
+function accountsNorm(d){
+  if(!d || typeof d !== 'object') d = { accounts:{} };
+  if(!d.accounts || typeof d.accounts !== 'object') d.accounts = {};
+  return d;
+}
 function accountsPull(){
   var tk = accountsToken();
   function viaApi(){
-    return fetch(ACCOUNTS_API + '?t=' + Date.now(), { headers: accountsHead(), cache:'no-store' })
+    var h = { 'Accept':'application/vnd.github+json' };
+    if(tk) h['Authorization'] = 'token ' + tk;
+    return fetch(ACCOUNTS_API + '?t=' + Date.now(), { headers: h, cache:'no-store' })
       .then(function(r){
         if(r.status === 404) return { data:{ accounts:{} }, sha:null };
         if(!r.ok) throw new Error('http' + r.status);
         return r.json().then(function(j){
           var d = null;
           try{ d = JSON.parse(b64dec(j.content)); }catch(e){}
-          if(!d || typeof d !== 'object') d = { accounts:{} };
-          if(!d.accounts || typeof d.accounts !== 'object') d.accounts = {};
-          return { data:d, sha:j.sha };
+          return { data: accountsNorm(d), sha: j.sha };
         });
       });
   }
-  if(tk) return viaApi();
-  /* 未填写连接码：先用公开只读接口查账号，失败再退回 GitHub Pages 上的只读副本 */
-  return viaApi().catch(function(){
+  function viaPages(){
     return fetch('https://mg-114514.github.io/community-admin/accounts.json?t=' + Date.now(), { cache:'no-store' })
       .then(function(r){ if(!r.ok) throw new Error('http' + r.status); return r.json(); })
-      .then(function(d){
-        if(!d || typeof d !== 'object' || !d.accounts || typeof d.accounts !== 'object') d = { accounts:{} };
-        return { data:d, sha:null };
-      });
+      .then(function(d){ return { data: accountsNorm(d), sha:null }; });
+  }
+  function offline(){ return { data:{ accounts:{} }, sha:null, offline:true }; }
+  return viaApi().catch(viaPages).catch(offline).then(function(res){
+    /* 合并本机缓存：云端没有的本机账号保留；云端的覆盖本机的 */
+    var merged = {};
+    var cache = accountsCache();
+    for(var k in cache){ if(cache[k]) merged[k] = cache[k]; }
+    for(var k2 in res.data.accounts){ if(res.data.accounts[k2]) merged[k2] = res.data.accounts[k2]; }
+    saveAccountsCache(merged);
+    return { data:{ accounts: merged }, cloud: res.data.accounts, sha: res.sha, offline: !!res.offline };
   });
 }
 function accountsPut(data, sha){
-  if(!accountsToken()) return Promise.resolve(false);
   data.updatedAt = new Date().toISOString();
   var body = { message:'accounts: update', content: b64enc(JSON.stringify(data)) };
   if(sha) body.sha = sha;
   return fetch(ACCOUNTS_API, { method:'PUT', headers: accountsHead({'Content-Type':'application/json'}), body: JSON.stringify(body) })
-    .then(function(r){ return r.ok; })
+    .then(function(r){ return r.ok ? true : (r.status === 409 ? 'conflict' : false); })
     .catch(function(){ return false; });
 }
-/* 带乐观锁重试的读改写：fn(accounts) 返回 { ok:true, save?:false, ... } 或 { ok:false, error } */
+/* 读改写账号表：fn(accounts) 返回 { ok:true, save?:false, ... } 或 { ok:false, error }。
+   没有连接码时只保存到本机（返回 localOnly:true）；有连接码会写回云端，失败时自动重拉重试一次。 */
 function accountsUpdate(fn){
-  function saveOrRetry(pulled, out){
+  function attempt(pulled){
+    var out = fn(pulled.data.accounts);
+    if(!out || !out.ok) return Promise.resolve(out || { ok:false, error:'操作失败' });
     if(out.save === false) return Promise.resolve(out);
-    if(!accountsToken()) return Promise.resolve({ ok:false, error:'首次注册新账号需要先填写连接码：请点上方「填写连接码」，填好后再点一次登录', needToken:true });
-    return accountsPut(pulled.data, pulled.sha).then(function(ok){
-      if(ok) return out;
-      /* 写回失败：可能有人同时在改（sha 过期），重拉一次再试 */
+    /* 先保存到本机缓存：没有连接码或网络失败时，本次改动也不会丢 */
+    saveAccountsCache(pulled.data.accounts);
+    if(!accountsToken() || pulled.offline) return Promise.resolve(Object.assign({}, out, { localOnly: true }));
+    return accountsPut({ accounts: pulled.data.accounts }, pulled.sha).then(function(ok){
+      if(ok === true) return out;
+      /* 写回失败（可能有人同时在改）：按最新数据重新算一遍再写 */
       return accountsPull().then(function(p2){
+        if(p2.offline) return Object.assign({}, out, { localOnly: true });
         var out2 = fn(p2.data.accounts);
         if(!out2 || !out2.ok) return out2 || { ok:false, error:'操作失败' };
         if(out2.save === false) return out2;
-        return accountsPut(p2.data, p2.sha).then(function(ok2){
-          return ok2 ? out2 : { ok:false, error:'账号保存失败，请检查网络后重试' };
+        saveAccountsCache(p2.data.accounts);
+        return accountsPut({ accounts: p2.data.accounts }, p2.sha).then(function(ok2){
+          if(ok2 === true) return out2;
+          return Object.assign({}, out2, { localOnly: true });
         });
       });
     });
   }
-  return accountsPull().then(function(pulled){
-    var out = fn(pulled.data.accounts);
-    if(!out || !out.ok) return out || { ok:false, error:'操作失败' };
-    return saveOrRetry(pulled, out);
-  }).catch(function(){
+  return accountsPull().then(attempt).catch(function(){
     return { ok:false, error:'连不上账号服务，请检查网络后重试' };
   });
 }
@@ -1206,46 +1248,117 @@ $('#btnEye').addEventListener('click', function(){
   $('#btnEye').textContent = show ? '隐藏' : '显示';
   pw.focus();
 });
+function setRegHint(msg, isErr){
+  var h = $('#regHint');
+  h.className = isErr ? 'hint err' : 'hint';
+  h.textContent = msg || '';
+}
+/* 登录 / 注册 面板切换 */
+function showRegPanel(on){
+  $('#loginForm').hidden = !!on;
+  $('#regForm').hidden = !on;
+  $('#loginTitle').textContent = on ? '注册新账号' : '进入管理后台';
+  $('#loginSub').textContent = on
+    ? '填写账号和密码创建新账号（试用期）；正式版将改为手机号绑定登录。'
+    : '输入账号和密码登录；还没有账号可以点下方「注册新账号」（试用期）；正式版将改为手机号绑定登录。';
+  setLoginHint('', false); setRegHint('', false);
+  if(on) $('#regAcct').focus(); else $('#acct').focus();
+}
+/* 校验账号和密码的格式，不合法时提示并返回 false */
+function checkAccountInput(raw, pw, hintFn){
+  if(raw.length < 3){ hintFn('账号至少 3 位', true); return false; }
+  if(raw.length > 20){ hintFn('账号最多 20 位', true); return false; }
+  if(!/^[a-zA-Z0-9_\u4e00-\u9fa5]+$/.test(raw)){ hintFn('账号只能用字母、数字、下划线或中文', true); return false; }
+  if(pw.length < 6){ hintFn('密码至少 6 位', true); return false; }
+  return true;
+}
+/* 登录成功：保存登录态（存 localStorage，关闭浏览器或重启电脑后仍保持），进入后台 */
+function finishLogin(key, acc, msg){
+  saveMyCommIdsFor(key, ((acc && acc.communities) || []).slice());
+  setLoginHint('', false);
+  ssSet('aw_auth', '1');
+  ssSet('aw_account', key);
+  toast(msg || '登录成功', 2200);
+  enterApp();
+}
 $('#btnLogin').addEventListener('click', function(){
   var raw = $('#acct').value.trim();
   var key = normAcct(raw);
   var pw = $('#pw').value;
   if(raw.length < 3){ setLoginHint('账号至少 3 位', true); $('#acct').focus(); return; }
-  if(raw.length > 20){ setLoginHint('账号最多 20 位', true); $('#acct').focus(); return; }
-  if(!/^[a-zA-Z0-9_\u4e00-\u9fa5]+$/.test(raw)){ setLoginHint('账号只能用字母、数字、下划线或中文', true); $('#acct').focus(); return; }
-  if(pw.length < 6){ setLoginHint('密码至少 6 位', true); $('#pw').focus(); return; }
+  if(!pw){ setLoginHint('请输入密码', true); $('#pw').focus(); return; }
   var btn = $('#btnLogin');
   if(btn.disabled) return;
-  btn.disabled = true; btn.textContent = '正在核对账号…';
+  btn.disabled = true; btn.textContent = '正在登录…';
   setLoginHint('正在连接账号中心…', false);
-  accountsUpdate(function(accounts){
-    var ex = accounts[key];
-    if(ex){
-      if(ex.pw !== hashPwFor(key, pw)) return { ok:false, error:'密码不对（这个账号已经被别人注册了，请核对密码或换一个账号名）' };
-      return { ok:true, save:false, account: ex };
-    }
-    var acc = { name: raw, pw: hashPwFor(key, pw), createdAt: Date.now(), communities: [] };
-    accounts[key] = acc;
-    return { ok:true, account: acc, created: true };
-  }).then(function(res){
-    btn.disabled = false; btn.textContent = '登录 / 注册并进入';
-    if(!res || !res.ok){
-      setLoginHint((res && res.error) || '登录失败，请稍后重试', true);
-      if(res && /密码/.test(res.error || '')) $('#pw').select();
-      else if(res && /账号/.test(res.error || '')) $('#acct').focus();
+  accountsPull().then(function(pulled){
+    var ex = pulled.data.accounts[key];
+    btn.disabled = false; btn.textContent = '登录';
+    if(!ex){
+      if(pulled.offline) setLoginHint('连不上账号服务，请检查网络后重试', true);
+      else setLoginHint('账号不存在，请先点下方「注册新账号」注册', true);
+      $('#acct').focus();
       return;
     }
-    var acc = res.account || {};
-    saveMyCommIdsFor(key, (acc.communities || []).slice());
+    if(ex.pw !== hashPwFor(key, pw)){
+      setLoginHint('密码不对，请重新输入', true);
+      $('#pw').select();
+      return;
+    }
     setLoginHint('', false);
-    ssSet('aw_auth', '1');
-    ssSet('aw_account', key);
-    toast(res.created ? '账号已创建并登录' : '登录成功', 2200);
-    enterApp();
+    finishLogin(key, ex, '登录成功');
   });
 });
 $('#acct').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
 $('#pw').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnLogin').click(); });
+
+/* ---------- 注册新账号：不需要连接码；账号重复会提示「账号重复」 ---------- */
+$('#lnkGoReg').addEventListener('click', function(){
+  var a = $('#acct').value.trim();
+  if(a && !$('#regAcct').value.trim()) $('#regAcct').value = a;
+  showRegPanel(true);
+});
+$('#lnkGoLogin').addEventListener('click', function(){ showRegPanel(false); });
+$('#btnRegEye').addEventListener('click', function(){
+  var pw = $('#regPw'), pw2 = $('#regPw2');
+  var show = pw.type === 'password';
+  pw.type = show ? 'text' : 'password';
+  pw2.type = show ? 'text' : 'password';
+  $('#btnRegEye').textContent = show ? '隐藏' : '显示';
+  pw.focus();
+});
+$('#btnRegister').addEventListener('click', function(){
+  var raw = $('#regAcct').value.trim();
+  var key = normAcct(raw);
+  var pw = $('#regPw').value, pw2 = $('#regPw2').value;
+  if(!checkAccountInput(raw, pw, setRegHint)){
+    if(raw.length < 3 || raw.length > 20 || !/^[a-zA-Z0-9_\u4e00-\u9fa5]+$/.test(raw)) $('#regAcct').focus();
+    else $('#regPw').focus();
+    return;
+  }
+  if(pw !== pw2){ setRegHint('两次输入的密码不一样，请重新确认', true); $('#regPw2').select(); $('#regPw2').focus(); return; }
+  var btn = $('#btnRegister');
+  if(btn.disabled) return;
+  btn.disabled = true; btn.textContent = '正在注册…';
+  setRegHint('正在核对账号…', false);
+  accountsUpdate(function(accounts){
+    if(accounts[key]) return { ok:false, error:'账号重复：这个账号已经被注册了，请换一个账号名，或者返回登录', dup:true };
+    var acc = { name: raw, pw: hashPwFor(key, pw), createdAt: Date.now(), communities: [] };
+    accounts[key] = acc;
+    return { ok:true, account: acc };
+  }).then(function(res){
+    btn.disabled = false; btn.textContent = '注册账号';
+    if(!res || !res.ok){
+      setRegHint((res && res.error) || '注册失败，请稍后重试', true);
+      if(res && res.dup){ $('#regAcct').select(); $('#regAcct').focus(); }
+      return;
+    }
+    finishLogin(key, res.account, res.localOnly ? '注册成功（已在本机登录）' : '注册成功并已登录');
+  });
+});
+$('#regAcct').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnRegister').click(); });
+$('#regPw').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnRegister').click(); });
+$('#regPw2').addEventListener('keydown', function(e){ if(e.key === 'Enter') $('#btnRegister').click(); });
 function openSyncCfg(){
   var cur = ghToken();
   openSheet(
@@ -1288,8 +1401,6 @@ function openSyncCfg(){
   if(inp) inp.focus();
 }
 $('#btnSyncCfg').addEventListener('click', openSyncCfg);
-var lnkConnCfg = document.getElementById('lnkConnCfg');
-if(lnkConnCfg) lnkConnCfg.addEventListener('click', openSyncCfg);
 $('#btnLogout').addEventListener('click', function(){
   if(!confirm('确定退出登录？')) return;
   ssDel('aw_auth');
