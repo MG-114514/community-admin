@@ -1,13 +1,1 @@
-{
- "updatedAt": "2026-12-18T14:08:37.572Z",
- "accounts": {
-  "linyi123": {
-   "name": "linyi123",
-   "pw": "1dd3ydm.jjj28k",
-   "createdAt": 1797602520117,
-   "communities": [
-    "c_mxt16ws22dyny"
-   ]
-  }
- }
-}
+{"accounts":{"linyi123":{"name":"linyi123","pw":"1dd3ydm.jjj28k","createdAt":1797602520117,"communities":["c_mxt16ws22dyny"]},"tester03":{"name":"tester03","pw":"1c38z31.gepcyv","createdAt":1797603901928,"communities":[]}},"updatedAt":"2026-12-18T14:25:01.928Z"}
