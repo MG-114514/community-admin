@@ -247,10 +247,16 @@ function clockStr(){
 }
 function setSyncStatus(txt){ var el = $('#syncStatus'); if(el) el.textContent = txt; }
 function isReadOnly(){ return false; }
-/* 本机体验模式：没有连接码时，改动只保存在本机浏览器，不写云端、也不会被定时拉取冲掉 */
+/* 本机体验模式：没有连接码时，改动只保存在本机浏览器，不写云端、也不会被定时拉取冲掉。
+   标记按账号分开存：同一浏览器换账号登录时，各自互不影响（W6）。 */
 var LOCAL_DIRTY_KEY = 'aw_local_dirty_v1';
-function localDirty(){ try{ return localStorage.getItem(LOCAL_DIRTY_KEY) === '1'; }catch(e){ return false; } }
-function setLocalDirty(){ try{ localStorage.setItem(LOCAL_DIRTY_KEY, '1'); }catch(e){} }
+function localDirtyKey(){
+  var a = '';
+  try{ a = localStorage.getItem('aw_account') || ''; }catch(e){}
+  return a ? (LOCAL_DIRTY_KEY + ':' + a) : LOCAL_DIRTY_KEY;
+}
+function localDirty(){ try{ return localStorage.getItem(localDirtyKey()) === '1'; }catch(e){ return false; } }
+function setLocalDirty(){ try{ localStorage.setItem(localDirtyKey(), '1'); }catch(e){} }
 /* 微信内置浏览器打开本地文件时，storage 可能直接抛错，统一兜底 */
 /* 登录态（aw_auth / aw_account）要跨浏览器重启保持，所以存 localStorage 而不是 sessionStorage */
 function ssGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
@@ -288,7 +294,7 @@ function genKey(){
 var DB = null;
 var MODE = 'local';
 /* ---------- GitHub 云端同步 ---------- */
-var GH = { owner:'MG-114514', repo:'community-admin', path:'data.json', timer:null, lastPush:0, pushing:false, dirty:false, pushT:null, ver:0 };
+var GH = { owner:'MG-114514', repo:'community-admin', path:'data.json', timer:null, lastPush:0, pushing:false, dirty:false, pushT:null, ver:0, base:null, retry:0, retryT:null };
 function ghToken(){ try{ return localStorage.getItem('gh_token') || window.__GH_TOKEN__ || ''; }catch(e){ return window.__GH_TOKEN__ || ''; } }
 function ghHead(extra){
   var h = { 'Authorization':'token ' + ghToken(), 'Accept':'application/vnd.github+json' };
@@ -334,6 +340,7 @@ function ghPull(){
         places: d.places || [], feedbacks: d.feedbacks || []
       };
       try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){}
+      snapshotBase();
       render();
       var st = document.getElementById('hStatus');
       if(st) st.textContent = authLabel();
@@ -347,24 +354,56 @@ function ghPull(){
     });
 }
 
+/* 记下最近一次同步成功时各内容集合里有哪些 id，用来区分「本地删除」和「远端新增」 */
+function snapshotBase(){
+  var b = {};
+  ['posts','tasks','places','feedbacks'].forEach(function(col){
+    var m = {};
+    ((DB && DB[col]) || []).forEach(function(x){ var id = rid(x); if(id) m[id] = 1; });
+    b[col] = m;
+  });
+  GH.base = b;
+}
+/* 推送合并：远端新增的保留、本地编辑的优先、本地相对基线删掉的移除（W2） */
+function mergeColForPush(col, remoteRows, localRows){
+  var base = (GH.base && GH.base[col]) || {};
+  var cur = {};
+  (localRows || []).forEach(function(x){ var id = rid(x); if(id) cur[id] = 1; });
+  var out = [], idx = {};
+  (remoteRows || []).forEach(function(x){
+    var id = rid(x);
+    if(!id) return;
+    if(base[id] && !cur[id]) return; // 本地删掉的，不让远端旧数据复活
+    idx[id] = out.length; out.push(x);
+  });
+  (localRows || []).forEach(function(x){
+    var id = rid(x);
+    if(!id) return;
+    if(idx[id] !== undefined) out[idx[id]] = x; // 本地改过的优先
+    else { idx[id] = out.length; out.push(x); } // 本地新增
+  });
+  return out;
+}
 function reportPush(res){
   if(res && res.ok){
     setSyncStatus('已同步到小程序 · ' + clockStr());
   } else if(res && (res.status === 401 || res.status === 403)){
-    setSyncStatus('同步失败：连接码不对或已过期，请点「连接设置」重新填写');
-    toast('同步失败：连接码不对或已过期，改动只存在这台电脑', 6000);
+    setSyncStatus('同步失败：连接码不对或已过期，改动已保留在本机，请点「连接设置」重新填写');
+    toast('同步失败：连接码不对或已过期，改动已保留在本机', 6000);
   } else if(res && res.status === 409){
-    setSyncStatus('同步失败：有人同时在改，请刷新页面后再试');
-    toast('同步失败：有人同时在改，请刷新页面后再试', 6000);
+    setSyncStatus('同步冲突：已保留本地改动，稍后自动重试…');
+    toast('同步冲突：已保留本地改动，稍后自动重试', 5000);
   } else {
-    setSyncStatus('同步失败：请检查网络，改动只存在这台电脑');
-    toast('同步失败：请检查网络，改动只存在这台电脑', 6000);
+    setSyncStatus('同步失败：已保留本地改动，稍后自动重试…');
+    toast('同步失败：已保留本地改动，稍后自动重试', 5000);
   }
 }
 function ghPush(){
   if(!ghToken()) return Promise.resolve({ ok:false, status:0 });
-  GH.dirty = false;
+  if(GH.pushing) return Promise.resolve({ ok:false, status:0, busy:true });
   GH.pushing = true;
+  var rev = GH.ver || 0;
+  var mergedSnapshot = null;
   return fetch(ghUrl(), { headers: ghHead() })
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(cur){
@@ -389,12 +428,18 @@ function ghPush(){
       var kcids = {};
       keys.forEach(function(k){ if(k && k.communityId) kcids[k.communityId] = 1; });
       ((remote && remote.keys) || []).forEach(function(k){ if(k && k.communityId && !kcids[k.communityId]) keys.push(k); });
+      // 内容集合：和小程序端新增的内容合并，不再整表覆盖（W2）
+      var posts = mergeColForPush('posts', remote && remote.posts, DB.posts);
+      var tasks = mergeColForPush('tasks', remote && remote.tasks, DB.tasks);
+      var places = mergeColForPush('places', remote && remote.places, DB.places);
+      var feedbacks = mergeColForPush('feedbacks', remote && remote.feedbacks, DB.feedbacks);
       var payload = {
         updatedAt: new Date().toISOString(),
         communities: merged.filter(Boolean),
         keys: keys,
-        posts: DB.posts, tasks: DB.tasks, places: DB.places, feedbacks: DB.feedbacks
+        posts: posts, tasks: tasks, places: places, feedbacks: feedbacks
       };
+      mergedSnapshot = payload;
       var req = { message:'update from web', content: b64enc(JSON.stringify(payload)) };
       if(cur && cur.sha) req.sha = cur.sha;
       return fetch(ghUrl(), { method:'PUT', headers: ghHead({'Content-Type':'application/json'}), body: JSON.stringify(req) });
@@ -403,22 +448,63 @@ function ghPush(){
       GH.pushing = false;
       var res = { ok: !!(r && r.ok), status: (r && r.status) || 0 };
       reportPush(res);
-      if(GH.dirty) schedulePush();
+      if(res.ok){
+        GH.retry = 0;
+        if(GH.retryT){ clearTimeout(GH.retryT); GH.retryT = null; }
+        // 只有推送期间没有新的本地改动，才把合并结果落回本地并清掉待推送标记
+        if((GH.ver || 0) === rev){
+          if(mergedSnapshot){
+            DB.posts = mergedSnapshot.posts; DB.tasks = mergedSnapshot.tasks;
+            DB.places = mergedSnapshot.places; DB.feedbacks = mergedSnapshot.feedbacks;
+            try{ localStorage.setItem(CFG.storageKey, JSON.stringify(DB)); }catch(e){}
+          }
+          snapshotBase();
+          GH.dirty = false;
+          render();
+        } else {
+          GH.dirty = true;
+          schedulePush();
+        }
+      } else {
+        // 推送失败：保留待推送标记，定时拉取就不会用远端旧数据覆盖本地改动（W1）
+        GH.dirty = true;
+        if(res.status === 401 || res.status === 403){
+          // 连接码不对：不自动重试，等用户重新填写
+        } else {
+          scheduleRetry();
+        }
+      }
       return res;
     })
     .catch(function(){
       GH.pushing = false;
       var res = { ok:false, status:0 };
       reportPush(res);
-      if(GH.dirty) schedulePush();
+      GH.dirty = true;
+      scheduleRetry();
       return res;
     });
+}
+function scheduleRetry(){
+  if(!ghToken() || GH.retryT) return;
+  GH.retry = Math.min((GH.retry || 0) + 1, 6);
+  var waits = [2000, 5000, 10000, 20000, 30000, 60000];
+  var wait = waits[Math.min(GH.retry - 1, waits.length - 1)];
+  setSyncStatus('同步失败，已保留本地改动，' + Math.round(wait / 1000) + ' 秒后重试…');
+  GH.retryT = setTimeout(function(){
+    GH.retryT = null;
+    if(GH.dirty && !GH.pushing && ghToken()){
+      GH.lastPush = Date.now();
+      ghPush();
+    }
+  }, wait);
 }
 function schedulePush(){
   if(!ghToken()) return;
   GH.dirty = true;
   GH.ver = (GH.ver || 0) + 1;
   if(GH.pushing) return;
+  if(GH.retryT){ clearTimeout(GH.retryT); GH.retryT = null; }
   clearTimeout(GH.pushT);
   GH.pushT = setTimeout(function(){
     if(GH.dirty && !GH.pushing && ghToken()){
@@ -1190,18 +1276,30 @@ function accountsPull(){
   }
   function offline(){ return { data:{ accounts:{} }, sha:null, offline:true }; }
   return viaApi().catch(viaPages).catch(offline).then(function(res){
-    /* 合并本机缓存：云端没有的本机账号保留；云端的覆盖本机的 */
+    /* 合并本机缓存：云端没有的本机账号保留；云端的覆盖本机的（以云端为准，去掉本机残留标记） */
     var merged = {};
     var cache = accountsCache();
     for(var k in cache){ if(cache[k]) merged[k] = cache[k]; }
-    for(var k2 in res.data.accounts){ if(res.data.accounts[k2]) merged[k2] = res.data.accounts[k2]; }
+    for(var k2 in res.data.accounts){
+      if(res.data.accounts[k2]){
+        var ca = res.data.accounts[k2];
+        if(ca && ca.localOnly) delete ca.localOnly;
+        merged[k2] = ca;
+      }
+    }
     saveAccountsCache(merged);
     return { data:{ accounts: merged }, cloud: res.data.accounts, sha: res.sha, offline: !!res.offline };
   });
 }
 function accountsPut(data, sha){
-  data.updatedAt = new Date().toISOString();
-  var body = { message:'accounts: update', content: b64enc(JSON.stringify(data)) };
+  /* 只写云端账号：没有连接码时在本机注册的账号（localOnly）不回写，避免出现云端「幽灵账号」（W3） */
+  var cloud = {};
+  for(var k in (data.accounts || {})){
+    var a = data.accounts[k];
+    if(a && !a.localOnly) cloud[k] = a;
+  }
+  var payload = { accounts: cloud, updatedAt: new Date().toISOString() };
+  var body = { message:'accounts: update', content: b64enc(JSON.stringify(payload)) };
   if(sha) body.sha = sha;
   return fetch(ACCOUNTS_API, { method:'PUT', headers: accountsHead({'Content-Type':'application/json'}), body: JSON.stringify(body) })
     .then(function(r){ return r.ok ? true : (r.status === 409 ? 'conflict' : false); })
@@ -1360,6 +1458,11 @@ $('#btnRegister').addEventListener('click', function(){
       if(res && res.dup){ $('#regAcct').select(); $('#regAcct').focus(); }
       return;
     }
+    if(res.localOnly){
+      // 本机体验模式注册的账号打上标记，之后接上连接码也不会被写回云端账号表
+      var ac = accountsCache();
+      if(ac[key]){ ac[key].localOnly = true; saveAccountsCache(ac); }
+    }
     finishLogin(key, res.account, res.localOnly ? '注册成功并已登录（账号保存在这台浏览器）' : '注册成功并已登录');
   });
 });
@@ -1391,7 +1494,11 @@ function openSyncCfg(){
     closeSheet();
     updateModeLabel();
     setSyncStatus('正在测试连接…');
-    ghPull().then(function(ok){
+    GH.retry = 0;
+    if(GH.retryT){ clearTimeout(GH.retryT); GH.retryT = null; }
+    var test = (GH.dirty && !GH.pushing) ? ghPush() : ghPull();
+    test.then(function(r){
+      var ok = (r && typeof r === 'object') ? !!r.ok : !!r;
       toast(ok ? '已连接，可以发布了' : '连接失败：请核对连接码和网络', ok ? 2600 : 6000);
     });
   };
