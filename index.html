@@ -347,6 +347,15 @@ function ghPull(){
       var d = j;
       if(j.content){ d = JSON.parse(b64dec(j.content)); }
       if(!d || !d.posts) return false;
+      // 本地刚删掉、还没推上去的社区：拉取时先过滤掉，避免被远端旧数据复活
+      var delm = delComms();
+      if(Object.keys(delm).length && delm){
+        d.communities = (d.communities || []).filter(function(c){ return !delm[rid(c)]; });
+        d.keys = (d.keys || []).filter(function(k){ return !(k && delm[k.communityId]); });
+        ['posts','tasks','places','feedbacks'].forEach(function(col){
+          d[col] = (d[col] || []).filter(function(x){ return !(x && delm[x.communityId]); });
+        });
+      }
       var curId = CFG.cid || (DB && DB.community && rid(DB.community)) || '';
       var clist = d.communities || [];
       var picked = null;
@@ -430,28 +439,29 @@ function ghPush(){
       try { if(cur && cur.content) remote = JSON.parse(b64dec(cur.content)); } catch(e){}
       var list = (remote && remote.communities) || [];
       // 合并远端社区 + 本地社区（本地新建的社区还没上远端时不能丢）
+      // 本地刚删掉的社区记了墓碑：远端的旧记录不能再合并回来
       var byId = {};
       var merged = [];
-      function addC(c){ if(!c) return; var id = rid(c); if(!id || byId[id]) return; byId[id] = 1; merged.push(c); }
+      function addC(c){ if(!c) return; var id = rid(c); if(!id || byId[id] || isDelComm(id)) return; byId[id] = 1; merged.push(c); }
       list.forEach(addC);
       (DB.communities || []).forEach(function(c){
-        if(c && rid(c)){
+        if(c && rid(c) && !isDelComm(rid(c))){
           if(byId[rid(c)]){ merged = merged.map(function(x){ return rid(x) === rid(c) ? c : x; }); }
           else addC(c);
         }
       });
       var myId = (DB.community && rid(DB.community)) || '';
-      if(myId && !byId[myId]) addC(DB.community);
-      // 密钥：本地的为主，远端已有的其它社区密钥补回
-      var keys = (DB.keys || []).slice();
+      if(myId && !byId[myId] && !isDelComm(myId)) addC(DB.community);
+      // 密钥：本地的为主，远端已有的其它社区密钥补回（已删社区的密钥不要补回）
+      var keys = (DB.keys || []).filter(function(k){ return k && !isDelComm(k.communityId); });
       var kcids = {};
       keys.forEach(function(k){ if(k && k.communityId) kcids[k.communityId] = 1; });
-      ((remote && remote.keys) || []).forEach(function(k){ if(k && k.communityId && !kcids[k.communityId]) keys.push(k); });
-      // 内容集合：和小程序端新增的内容合并，不再整表覆盖（W2）
-      var posts = mergeColForPush('posts', remote && remote.posts, DB.posts);
-      var tasks = mergeColForPush('tasks', remote && remote.tasks, DB.tasks);
-      var places = mergeColForPush('places', remote && remote.places, DB.places);
-      var feedbacks = mergeColForPush('feedbacks', remote && remote.feedbacks, DB.feedbacks);
+      ((remote && remote.keys) || []).forEach(function(k){ if(k && k.communityId && !kcids[k.communityId] && !isDelComm(k.communityId)) keys.push(k); });
+      // 内容集合：和小程序端新增的内容合并，不再整表覆盖（W2）；已删社区的内容全部剔除
+      var posts = filterDelComms(mergeColForPush('posts', remote && remote.posts, DB.posts));
+      var tasks = filterDelComms(mergeColForPush('tasks', remote && remote.tasks, DB.tasks));
+      var places = filterDelComms(mergeColForPush('places', remote && remote.places, DB.places));
+      var feedbacks = filterDelComms(mergeColForPush('feedbacks', remote && remote.feedbacks, DB.feedbacks));
       var payload = {
         updatedAt: new Date().toISOString(),
         communities: merged.filter(Boolean),
@@ -469,6 +479,7 @@ function ghPush(){
       reportPush(res);
       if(res.ok){
         GH.retry = 0;
+        clearDelComms();
         if(GH.retryT){ clearTimeout(GH.retryT); GH.retryT = null; }
         // 只有推送期间没有新的本地改动，才把合并结果落回本地并清掉待推送标记
         if((GH.ver || 0) === rev){
@@ -693,6 +704,58 @@ function setCurrentCommunity(cid){
   for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === cid){ DB.community = cs[i]; return cs[i]; } }
   return null;
 }
+/* ---------- 删除社区：已删社区的墓碑（防止拉取/推送合并时把它复活） ---------- */
+var DEL_COMMS_KEY = 'aw_del_comms_v1';
+function delComms(){
+  try{ var v = JSON.parse(localStorage.getItem(DEL_COMMS_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; }catch(e){ return {}; }
+}
+function isDelComm(cid){ return !!(cid && delComms()[cid]); }
+function markDelComm(cid){
+  if(!cid) return;
+  var m = delComms(); m[cid] = Date.now();
+  try{ localStorage.setItem(DEL_COMMS_KEY, JSON.stringify(m)); }catch(e){}
+}
+function clearDelComms(){ try{ localStorage.removeItem(DEL_COMMS_KEY); }catch(e){} }
+function filterDelComms(list){
+  if(!list || !list.length) return list || [];
+  return list.filter(function(x){ return !(x && x.communityId && isDelComm(x.communityId)); });
+}
+function deleteCommunity(cid){
+  if(!cid) return;
+  var c = null, cs = (DB && DB.communities) || [];
+  for(var i=0;i<cs.length;i++){ if(rid(cs[i]) === cid){ c = cs[i]; break; } }
+  var nm = c ? (c.name || cid) : cid;
+  markDelComm(cid);
+  DB.communities = cs.filter(function(x){ return rid(x) !== cid; });
+  ['keys','posts','tasks','places','feedbacks'].forEach(function(col){
+    DB[col] = ((DB && DB[col]) || []).filter(function(x){ return !x || x.communityId !== cid; });
+  });
+  // 所有账号的本机社区列表里都移除
+  var m = myCommsMap();
+  Object.keys(m).forEach(function(k){
+    if(Array.isArray(m[k])) m[k] = m[k].filter(function(id){ return id !== cid; });
+  });
+  try{ localStorage.setItem(MY_COMMS_KEY, JSON.stringify(m)); }catch(e){}
+  // 云端账号表里也移除这个社区，避免换设备后还看到
+  accountsUpdate(function(accounts){
+    Object.keys(accounts || {}).forEach(function(k){
+      var a = accounts[k];
+      if(a && Array.isArray(a.communities)) a.communities = a.communities.filter(function(id){ return id !== cid; });
+    });
+    return { ok: true };
+  });
+  if(DB.community && rid(DB.community) === cid) DB.community = null;
+  CFG.cid = '';
+  saveCid();
+  var left = myComms();
+  if(left.length){ CFG.cid = rid(left[0]); saveCid(); setCurrentCommunity(CFG.cid); }
+  closeSheet();
+  saveDB();
+  render();
+  var st = document.getElementById('hStatus');
+  if(st) st.textContent = authLabel();
+  toast('已删除社区「' + nm + '」', 4000);
+}
 function fillCid(){
   var sel = document.getElementById('cid');
   if(!sel) return;
@@ -880,6 +943,15 @@ function listKeys(){
         '<button class="btn ghost sm" data-act="key-reset" data-cid="' + esc(id) + '">' + (k ? '重新生成' : '生成密钥') + '</button>' +
       '</div></div>';
   }).join('');
+  var curC = null;
+  for(var ci=0; ci<cs.length; ci++){ if(rid(cs[ci]) === CFG.cid){ curC = cs[ci]; break; } }
+  if(curC){
+    h += '<div class="card" style="margin-top:16px;border-color:#f0c9c4">' +
+      '<div style="font-weight:600;margin-bottom:6px;color:var(--err)">危险操作</div>' +
+      '<div style="font-size:13px;color:var(--muted);margin-bottom:10px">删除当前社区「' + esc(curC.name || rid(curC)) + '」及其全部内容（社区内容、通知任务与问卷、地图点位、居民反馈、社区密钥）。删除后网页端和小程序端都看不到这个社区，数据无法恢复；需要输入创建社区时设置的删除密码。</div>' +
+      '<button class="btn danger sm" data-act="community-del">删除当前社区</button>' +
+      '</div>';
+  }
   return h;
 }
 
@@ -973,6 +1045,12 @@ function formCommunity(){
   return '<label class="f">社区名称 <span class="req">*</span></label><input id="f_name" type="text" placeholder="比如：xx爱好社区">' +
     '<div style="height:12px"></div>' +
     '<label class="f">地址（可空）</label><input id="f_address" type="text" placeholder="比如：湖北省武汉市武昌区东湖路">' +
+    '<div style="height:12px"></div>' +
+    '<label class="f">删除密码（由创建人填写，用于以后删除这个社区） <span class="req">*</span></label>' +
+    '<input id="f_delpass" type="password" placeholder="至少 4 位，请牢记" autocomplete="new-password">' +
+    '<div style="height:8px"></div>' +
+    '<input id="f_delpass2" type="password" placeholder="再输入一遍删除密码" autocomplete="new-password">' +
+    '<div class="hint">用途：在「密钥管理 → 删除社区」时需要输入这个密码，确认后才能删除。删除后社区及其内容在网页端和小程序端都会消失且无法恢复，所以请创建人记牢。</div>' +
     '<div class="hint">创建后会自动生成一条 8 位社区密钥（可在「密钥管理」里查看），居民端加入社区无需密钥。</div>';
 }
 function formPost(p){
@@ -1106,7 +1184,7 @@ document.addEventListener('click', function(e){
   var id  = el.getAttribute('data-id');
 
   if(act === 'sheet-cancel'){ closeSheet(); return; }
-  var MUTATING = /^(post|task|place)-(add|edit|del)$|^fb-(reply|close)$|^key-reset$|^community-add$/;
+  var MUTATING = /^(post|task|place)-(add|edit|del)$|^fb-(reply|close)$|^key-reset$|^community-(add|del|del-do)$/;
   if(MUTATING.test(act) && isReadOnly()){
     toast('现在是只能查看的状态，改了也不会同步到小程序。先点上方「去连接」', 6000);
     return;
@@ -1129,17 +1207,65 @@ document.addEventListener('click', function(e){
   }
   if(act === 'comm-key'){ openCommKey(); return; }
 
+  if(act === 'community-del'){
+    var curC = null, ccs = (DB && DB.communities) || [];
+    for(var cci=0; cci<ccs.length; cci++){ if(rid(ccs[cci]) === CFG.cid){ curC = ccs[cci]; break; } }
+    if(!curC) return;
+    var hasPass = !!curC.delPass;
+    var dhtml = '<h2>删除社区</h2>' +
+      '<div style="font-size:14px;line-height:1.7;color:var(--ink);margin-bottom:12px">确定删除社区「<b>' + esc(curC.name || rid(curC)) + '</b>」？<br>' +
+      '这个社区的<b>社区内容、通知任务（含问卷和回答）、地图点位、居民反馈、社区密钥</b>都会被一起删掉，网页端和小程序端都将看不到这个社区，<b style="color:var(--err)">删除后无法恢复</b>。</div>' +
+      (hasPass
+        ? '<label class="f">删除密码 <span class="req">*</span></label><input id="f_delpass" type="password" placeholder="输入创建社区时设置的删除密码" autocomplete="off">' +
+          '<div class="hint">删除密码是创建社区时由创建人填写的，专门用来确认删除操作。</div>'
+        : '<label class="f">这个社区还没有删除密码，请先设置（创建人填写） <span class="req">*</span></label>' +
+          '<input id="f_delpass" type="password" placeholder="至少 4 位，请牢记" autocomplete="off">' +
+          '<div style="height:8px"></div>' +
+          '<input id="f_delpass2" type="password" placeholder="再输入一遍删除密码" autocomplete="off">' +
+          '<div class="hint">这个社区创建时还没有「删除密码」功能。你新设置的密码专门用于删除社区时的校验；确认后社区会立即被删除。</div>') +
+      '<div class="foot">' +
+        '<button class="btn ghost" data-act="sheet-cancel">取消</button>' +
+        '<button class="btn danger" data-act="community-del-do">确认删除</button>' +
+      '</div>';
+    openSheet(dhtml);
+    window._sheetOk = null;
+    return;
+  }
+  if(act === 'community-del-do'){
+    var dc = null, dcs = (DB && DB.communities) || [];
+    for(var dci=0; dci<dcs.length; dci++){ if(rid(dcs[dci]) === CFG.cid){ dc = dcs[dci]; break; } }
+    if(!dc){ toast('当前没有选中的社区'); return; }
+    var inp = $('#f_delpass');
+    var pw = (inp && inp.value) || '';
+    if(dc.delPass){
+      if(!pw){ toast('请输入删除密码'); if(inp) inp.focus(); return; }
+      if(hashPw('commdel|' + rid(dc) + '|' + pw) !== dc.delPass){ toast('删除密码不对，社区没有被删除', 4000); if(inp) inp.focus(); return; }
+    } else {
+      var pw2 = ($('#f_delpass2') && $('#f_delpass2').value) || '';
+      if(pw.length < 4){ toast('删除密码至少 4 位'); if(inp) inp.focus(); return; }
+      if(pw !== pw2){ toast('两次输入的删除密码不一致'); return; }
+      dc.delPass = hashPw('commdel|' + rid(dc) + '|' + pw);
+    }
+    deleteCommunity(rid(dc));
+    return;
+  }
+
   if(act === 'community-add'){
     sheetWrap('创建社区', formCommunity(), function(){
       var name = $('#f_name').value.trim();
       var address = $('#f_address').value.trim();
       if(!name){ toast('社区名称不能为空'); return; }
       if(name.length > 30){ toast('社区名称太长'); return; }
+      var dp = ($('#f_delpass') && $('#f_delpass').value) || '';
+      var dp2 = ($('#f_delpass2') && $('#f_delpass2').value) || '';
+      if(!dp || dp.length < 4){ toast('请填写删除密码（至少 4 位），用于以后删除这个社区'); if($('#f_delpass')) $('#f_delpass').focus(); return; }
+      if(dp !== dp2){ toast('两次输入的删除密码不一致'); if($('#f_delpass2')) $('#f_delpass2').focus(); return; }
       var cs = DB.communities || (DB.communities = []);
       for(var ci=0; ci<cs.length; ci++){ if((cs[ci].name || '') === name){ toast('这个社区名称已经有了'); return; } }
       var cid = uid('c');
       var c = { _id: cid, name: name, address: address, desc: '', slogan: '',
-        keywords: [name], latitude: 30.5728, longitude: 114.3612, createdAt: Date.now() };
+        keywords: [name], latitude: 30.5728, longitude: 114.3612, createdAt: Date.now(),
+        delPass: hashPw('commdel|' + cid + '|' + dp) };
       var key = genKey();
       if(!DB.keys) DB.keys = [];
       for(var t=0; t<5; t++){
