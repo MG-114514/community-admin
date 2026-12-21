@@ -1500,10 +1500,14 @@ function openSyncCfg(){
     setSyncStatus('正在测试连接…');
     GH.retry = 0;
     if(GH.retryT){ clearTimeout(GH.retryT); GH.retryT = null; }
-    var test = (GH.dirty && !GH.pushing) ? ghPush() : ghPull();
+    // 本机体验模式下改过的内容：接上连接码后要合并推送，不能被远端数据覆盖
+    var hadLocal = localDirty();
+    if(hadLocal){ GH.dirty = true; GH.ver = (GH.ver || 0) + 1; }
+    var test = ((GH.dirty || hadLocal) && !GH.pushing) ? ghPush() : ghPull();
     test.then(function(r){
       var ok = (r && typeof r === 'object') ? !!r.ok : !!r;
-      toast(ok ? '已连接，可以发布了' : '连接失败：请核对连接码和网络', ok ? 2600 : 6000);
+      if(ok && hadLocal){ try{ localStorage.removeItem(localDirtyKey()); }catch(e){} }
+      toast(ok ? '已连接，本机改动已同步' : '连接失败：请核对连接码和网络', ok ? 2600 : 6000);
     });
   };
   var clear = $('#btnTokenClear');
