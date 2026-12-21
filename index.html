@@ -1342,6 +1342,33 @@ function accountsUpdate(fn){
     return { ok:false, error:'连不上账号服务，请检查网络后重试' };
   });
 }
+/* 本机体验模式注册的账号（localOnly）：接上连接码后把它补写进云端账号表，
+   这样换设备登录也能用，不会出现“有连接码了账号却只在这台电脑”。 */
+function promoteLocalAccount(){
+  var key = currentAccount();
+  if(!key) return Promise.resolve();
+  var cache = accountsCache();
+  var acc = cache[key];
+  if(!acc || !acc.localOnly) return Promise.resolve();
+  var upload = Object.assign({}, acc);
+  delete upload.localOnly;
+  upload.communities = (acc.communities || []).slice();
+  myCommIds().forEach(function(id){ if(upload.communities.indexOf(id) < 0) upload.communities.push(id); });
+  return accountsPull().then(function(pulled){
+    if(pulled.offline) return;
+    if(pulled.cloud && pulled.cloud[key]) return;
+    var cloud = {};
+    for(var k in (pulled.cloud || {})) cloud[k] = pulled.cloud[k];
+    cloud[key] = upload;
+    return accountsPut({ accounts: cloud }, pulled.sha).then(function(ok){
+      if(ok === true){
+        var c2 = accountsCache();
+        c2[key] = upload;
+        saveAccountsCache(c2);
+      }
+    });
+  }).catch(function(){});
+}
 function authLabel(){
   var a = ssGet('aw_account');
   var cur = null, mine = myComms();
@@ -1510,6 +1537,7 @@ function openSyncCfg(){
     test.then(function(r){
       var ok = (r && typeof r === 'object') ? !!r.ok : !!r;
       if(ok && hadLocal){ try{ localStorage.removeItem(localDirtyKey()); }catch(e){} }
+      if(ok){ promoteLocalAccount(); }
       toast(ok ? '已连接，本机改动已同步' : '连接失败：请核对连接码和网络', ok ? 2600 : 6000);
     });
   };
