@@ -27,7 +27,10 @@ header{
 }
 header .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);flex:none}
 header .t{font-size:17px;font-weight:600;letter-spacing:.02em;flex:1}
-header .s{font-size:12px;opacity:.7}
+header .s{font-size:12px;opacity:.7;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header .hlogout{flex:none;background:rgba(255,255,255,.12);color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:999px;padding:7px 14px;font:inherit;font-size:13px;font-weight:500;cursor:pointer;min-height:36px;white-space:nowrap}
+header .hlogout:hover{background:rgba(255,255,255,.24)}
+header .hlogout[hidden]{display:none}
 main{max-width:880px;margin:0 auto;padding:16px 14px 90px}
 
 .card{background:var(--card);border-radius:var(--r);padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:14px}
@@ -121,6 +124,7 @@ body.readonly .ops .btn[data-act$="-del"],body.readonly .ops .btn[data-act$="-ed
   <span class="dot"></span>
   <span class="t">社区管理 · 网页版</span>
   <span class="s" id="hStatus">未登录</span>
+  <button class="hlogout" id="btnLogoutTop" type="button" hidden>退出登录</button>
 </header>
 
 <main>
@@ -1515,12 +1519,28 @@ function openSyncCfg(){
   if(inp) inp.focus();
 }
 $('#btnSyncCfg').addEventListener('click', openSyncCfg);
-$('#btnLogout').addEventListener('click', function(){
-  if(!confirm('确定退出登录？')) return;
+function doLogout(){
   ssDel('aw_auth');
   ssDel('aw_account');
+  closeSheet();
   location.reload();
-});
+}
+/* 退出登录：用页面内弹层确认，不依赖浏览器原生 confirm（被拦截时会点不动） */
+function openLogoutConfirm(){
+  var acct = ssGet('aw_account') || '';
+  openSheet(
+    '<h2>退出登录</h2>' +
+    '<p style="color:var(--muted);font-size:14px;margin:0 0 4px">确定退出当前账号' + (acct ? '「' + esc(acct) + '」' : '') + '吗？退出后需要重新输入账号和密码才能登录。</p>' +
+    '<div class="foot">' +
+      '<button class="btn ghost" type="button" data-act="sheet-cancel">取消</button>' +
+      '<button class="btn danger" type="button" id="btnLogoutYes">确认退出</button>' +
+    '</div>'
+  );
+  var yes = $('#btnLogoutYes');
+  if(yes) yes.onclick = doLogout;
+}
+$('#btnLogout').addEventListener('click', openLogoutConfirm);
+$('#btnLogoutTop').addEventListener('click', openLogoutConfirm);
 $('#searchBox').addEventListener('input', function(){
   SEARCH = this.value.trim().toLowerCase();
   render();
@@ -1529,6 +1549,7 @@ $('#searchBox').addEventListener('input', function(){
 function enterApp(){
   $('#viewLogin').hidden = true;
   $('#viewApp').hidden = false;
+  var lt = $('#btnLogoutTop'); if(lt) lt.hidden = false;
   fillCid();
   $('#hStatus').textContent = authLabel();
   updateModeLabel();
