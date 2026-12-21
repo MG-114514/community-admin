@@ -36,6 +36,14 @@ main{max-width:880px;margin:0 auto;padding:16px 14px 90px}
 .card{background:var(--card);border-radius:var(--r);padding:18px;box-shadow:0 1px 3px rgba(0,0,0,.06);margin-bottom:14px}
 
 label.f{display:block;font-size:13px;color:var(--muted);margin:0 0 6px}
+.q-item{border:1px solid var(--line);border-radius:12px;padding:10px;margin-bottom:10px;background:#fff}
+.q-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+.q-no{font-size:12px;color:var(--muted)}
+.q-head select.q-type{width:auto;flex:0 0 auto;padding:6px 8px}
+.q-req-wrap{font-size:13px;color:var(--ink);display:flex;align-items:center;gap:4px}
+.q-req-wrap input{width:auto}
+.q-del{margin-left:auto;border:none;background:none;color:var(--err);font:inherit;font-size:13px;cursor:pointer;padding:4px}
+.q-item input.q-title{margin-bottom:8px}
 input[type=text],input[type=password],textarea,select{
   width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;
   font:inherit;color:var(--ink);background:#fbfdfb;outline:none;
@@ -991,7 +999,75 @@ function formTask(t){
     '<div style="height:12px"></div>' +
     '<label class="f">正文</label><textarea id="f_content" placeholder="写清楚时间、范围、要居民做什么">' + esc(t.content||'') + '</textarea>' +
     '<div style="height:12px"></div>' +
-    '<label class="f">截止日期（可空）</label><input id="f_deadline" type="text" value="' + esc(t.deadline||'') + '" placeholder="2026-12-31">';
+    '<label class="f">截止日期（可空）</label><input id="f_deadline" type="text" value="' + esc(t.deadline||'') + '" placeholder="2026-12-31">' +
+    '<div id="surveyBox"' + (curType==='survey' ? '' : ' style="display:none"') + '>' +
+      '<div style="height:12px"></div>' +
+      '<label class="f">问卷题目</label>' +
+      '<div id="surveyQs"></div>' +
+      '<button type="button" class="btn ghost" data-act="survey-q-add" style="margin-top:8px">+ 添加一题</button>' +
+      '<div class="hint">居民端打开这条通知时会看到这份问卷；「填空」题不需要选项。</div>' +
+    '</div>';
+}
+/* 问卷题目编辑器（网页端通知任务表单用） */
+var Q_TYPE_TEXT = { single:'单选', multi:'多选', text:'填空' };
+function surveyQHtml(q, i){
+  q = q || {};
+  var ty = q.type || 'single';
+  var opts = (q.options || []).join('\n');
+  return '<div class="q-item">' +
+    '<div class="q-head">' +
+      '<span class="q-no">第 ' + (i+1) + ' 题</span>' +
+      '<select class="q-type">' +
+        ['single','multi','text'].map(function(x){ return '<option value="' + x + '"' + (ty===x?' selected':'') + '>' + Q_TYPE_TEXT[x] + '</option>'; }).join('') +
+      '</select>' +
+      '<label class="q-req-wrap"><input type="checkbox" class="q-req"' + (q.required!==false?' checked':'') + '> 必答</label>' +
+      '<button type="button" class="q-del" data-act="survey-q-del">删除</button>' +
+    '</div>' +
+    '<input class="q-title" type="text" value="' + esc(q.title||'') + '" placeholder="题目，比如：您对社区卫生状况满意吗？">' +
+    '<textarea class="q-opts" rows="3" placeholder="每行一个选项"' + (ty==='text'?' style="display:none"':'') + '>' + esc(opts) + '</textarea>' +
+  '</div>';
+}
+function renderSurveyQs(qs){
+  var box = $('#surveyQs');
+  if(!box) return;
+  box.innerHTML = (qs && qs.length ? qs : [{}]).map(surveyQHtml).join('');
+}
+function toggleSurveyBox(){
+  var box = $('#surveyBox');
+  var sel = $('#f_type');
+  if(!box || !sel) return;
+  var on = sel.value === 'survey';
+  box.style.display = on ? '' : 'none';
+  if(on && !$('#surveyQs').children.length) renderSurveyQs(null);
+}
+function renumberSurveyQs(){
+  var items = document.querySelectorAll('#surveyQs .q-no');
+  for(var i=0; i<items.length; i++) items[i].textContent = '第 ' + (i+1) + ' 题';
+}
+function collectSurvey(){
+  var sel = $('#f_type');
+  if(!sel || sel.value !== 'survey') return { survey: null };
+  var items = document.querySelectorAll('#surveyQs .q-item');
+  var qs = [];
+  for(var i=0; i<items.length; i++){
+    var it = items[i];
+    var type = it.querySelector('.q-type').value;
+    var title = it.querySelector('.q-title').value.trim();
+    var opts = [];
+    if(type !== 'text'){
+      opts = it.querySelector('.q-opts').value.split('\n').map(function(s){ return s.trim(); }).filter(Boolean);
+      var seen = {};
+      for(var j=0; j<opts.length; j++){
+        if(seen[opts[j]]) return { err: '第 ' + (i+1) + ' 题有重复选项：' + opts[j] };
+        seen[opts[j]] = 1;
+      }
+    }
+    if(!title) return { err: '第 ' + (i+1) + ' 题还没有填题目' };
+    if(type !== 'text' && opts.length < 2) return { err: '第 ' + (i+1) + ' 题至少需要 2 个选项' };
+    qs.push({ id: 'q' + (i+1), type: type, title: title, options: opts, required: it.querySelector('.q-req').checked });
+  }
+  if(!qs.length) return { err: '问卷至少需要 1 道题' };
+  return { survey: { questions: qs } };
 }
 function formPlace(pl){
   pl = pl || {};
@@ -1012,6 +1088,17 @@ function formPlace(pl){
 }
 
 /* ---------- 事件 ---------- */
+document.addEventListener('change', function(e){
+  var el = e.target;
+  if(!el) return;
+  if(el.id === 'f_type'){ toggleSurveyBox(); return; }
+  if(el.classList && el.classList.contains('q-type')){
+    var item = el.closest('.q-item');
+    if(!item) return;
+    var opts = item.querySelector('.q-opts');
+    if(opts) opts.style.display = el.value === 'text' ? 'none' : '';
+  }
+});
 document.addEventListener('click', function(e){
   var el = e.target.closest('[data-act]');
   if(!el) return;
@@ -1026,6 +1113,18 @@ document.addEventListener('click', function(e){
   }
   if(act === 'sheet-ok'){
     if(window._sheetOk){ window._sheetOk(); }
+    return;
+  }
+  if(act === 'survey-q-add'){
+    var box = $('#surveyQs');
+    if(box){ box.insertAdjacentHTML('beforeend', surveyQHtml({}, box.children.length)); }
+    renumberSurveyQs();
+    return;
+  }
+  if(act === 'survey-q-del'){
+    var qi = el.closest('.q-item');
+    if(qi) qi.remove();
+    renumberSurveyQs();
     return;
   }
   if(act === 'comm-key'){ openCommKey(); return; }
@@ -1099,23 +1198,32 @@ document.addEventListener('click', function(e){
     sheetWrap('发一条通知', formTask(), function(){
       var t = $('#f_title').value.trim();
       if(!needField('#f_title','请先填写标题')) return;
+      var sv = collectSurvey();
+      if(sv.err){ toast(sv.err, 4000); return; }
       DB.tasks.unshift({ _id:uid('t'), communityId:CFG.cid, type:$('#f_type').value, title:t,
         content:$('#f_content').value.trim(), deadline:$('#f_deadline').value.trim(),
-        survey:null, published:true, createdAt: Date.now() });
+        survey:sv.survey, published:true, createdAt: Date.now() });
       saveDB(); closeSheet(); render(); toast('已发布');
     });
+    if($('#f_type') && $('#f_type').value === 'survey') renderSurveyQs(null);
   }
   if(act === 'task-edit'){
     var tk = DB.tasks.find(function(x){ return rid(x) === id; });
     if(!tk) return;
     sheetWrap('编辑通知', formTask(tk), function(){
       if(!needField('#f_title','请先填写标题')) return;
+      var sv = collectSurvey();
+      if(sv.err){ toast(sv.err, 4000); return; }
       tk.type = $('#f_type').value;
       tk.title = $('#f_title').value.trim();
       tk.content = $('#f_content').value.trim();
       tk.deadline = $('#f_deadline').value.trim();
+      tk.survey = sv.survey;
       saveDB(); closeSheet(); render(); toast('已保存');
     });
+    if($('#f_type') && $('#f_type').value === 'survey'){
+      renderSurveyQs(tk.survey && tk.survey.questions);
+    }
   }
   if(act === 'task-del'){
     if(!confirm('确定删除这条通知？删错了 6 秒内可以撤销。')) return;
